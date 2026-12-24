@@ -29,7 +29,7 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--ink);outline-offset
 .tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0 16px}
 /* home */
 .gaps{display:grid;gap:2px;margin-top:22px}
-.gap{display:grid;grid-template-columns:150px minmax(0,1.15fr) minmax(0,1fr) 120px;gap:6px 18px;align-items:center;padding:9px 0;border-top:1px solid var(--line);text-decoration:none}
+.gap{display:grid;grid-template-columns:130px minmax(0,1fr) minmax(0,1fr);gap:6px 18px;align-items:center;padding:9px 0;border-top:1px solid var(--line);text-decoration:none}
 .gap:hover b{text-decoration:underline}
 .heroes{display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:12px}
 .hero{display:grid;grid-template-columns:58px minmax(0,1fr);gap:0 12px;padding:10px;background:var(--panel);border-radius:8px;text-decoration:none;align-content:start}
@@ -54,7 +54,7 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--ink);outline-offset
 .tile b{color:var(--ink)}.tile .sell{background:var(--bad);color:#2c0b06;padding:5px 10px 6px;margin-top:auto;font-weight:700}
 .weapon{--s:var(--weapon)}.vitality{--s:var(--vitality)}.spirit{--s:var(--spirit)}
 .key{display:flex;gap:4px 18px;flex-wrap:wrap;font-size:15px;color:var(--dim)}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--s);margin-right:6px}
-.it{white-space:normal;font-weight:700}.it::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--s);margin-right:7px}
+.it{display:inline-block;font-weight:700}.it::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--s);margin-right:7px}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:30px 44px}
 table{border-collapse:collapse;width:100%;font-size:16px}th{text-align:left;font-weight:500;color:var(--dim);font-size:15px;padding:6px 14px 6px 0;vertical-align:bottom}
 td{padding:8px 14px 8px 0;border-top:1px solid var(--line);vertical-align:top}td:last-child,th:last-child{padding-right:0}
@@ -65,7 +65,7 @@ td{padding:8px 14px 8px 0;border-top:1px solid var(--line);vertical-align:top}td
 .ci{display:inline-grid;grid-template-columns:104px auto;gap:10px;align-items:center;white-space:nowrap}
 .bar{position:relative;height:18px;width:104px;display:inline-block}.bar::before{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px solid var(--dim)}
 .bar i{position:absolute;top:8px;height:2px;background:var(--v)}.bar u{position:absolute;top:4px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--v);box-shadow:0 0 0 2px var(--bg)}
-.wide .bar{width:100%}.wide.ci{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.wide .bar{width:100%}.wide .bar::before{left:0}.wide.ci{display:grid;grid-template-columns:minmax(0,1fr) 128px}
 .g{--v:var(--good)}.b{--v:var(--bad)}.z{--v:var(--dim)}
 .v{white-space:nowrap}.v.g{color:var(--good)}.v.b{color:var(--bad)}.v.z{color:var(--dim)}
 .note{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin-top:18px}.note p:last-child{margin:0}
@@ -102,7 +102,7 @@ const face=h=>`<span class="face" style="--c:${esc(h.color)}">${esc(h.name[0])}$
 const V={'clearly helps':['g','▲ clearly helps'],'leans good':['g','△ leans good'],'too close to call':['z','= too close to call'],'leans worse':['b','▽ leans worse'],'clearly worse':['b','▼ clearly worse'],'standard pick':['z','● nearly everyone buys it'],'not enough data':['z','? not enough data']};
 const verdict=(e,t)=>e?`<span class="v ${V[e.verdict][0]}">${t||V[e.verdict][1]}</span>`:`<span class="v z">? not enough data</span>`;
 const range=e=>`${sg(e.mean-1.96*e.sd)} to ${sg(e.mean+1.96*e.sd)}`;
-const ci=(e,m=6,wide='')=>{if(!e)return'';const c=V[e.verdict][0],p=x=>50+50*Math.max(-1,Math.min(1,x/m)),a=p(e.mean-1.96*e.sd),b=p(e.mean+1.96*e.sd);
+const ci=(e,m=6,wide='')=>{if(!e)return'';const c=V[e.verdict][0],p=x=>wide?100*Math.max(0,Math.min(1,x/m)):50+50*Math.max(-1,Math.min(1,x/m)),a=p(e.mean-1.96*e.sd),b=p(e.mean+1.96*e.sd);
  return`<span class="ci ${c} ${wide}" title="${sg(e.mean)} points of win rate, 95% range ${range(e)}"><span class="bar"><i style="left:${a}%;width:${b-a}%"></i><u style="left:${p(e.mean)}%"></u></span><span>${sg(e.mean)} <span class="dim small">(${range(e)})</span></span></span>`};
 const gapText=s=>s.versus&&s.versus.effect?`${sg(s.versus.effect.mean)} points against this hero’s other builds`:'';
 const span=`${day(F.first_match)} to ${day(F.last_match)}`;
@@ -110,10 +110,10 @@ const H=D.heroes,by=Object.fromEntries(H.map(h=>[slug(h.name),h]));
 const thin=h=>h.emissary?' <span class="tag warn">includes Emissary games</span>':'';
 
 function home(){
- const g=H.filter(h=>h.recommended).map(h=>({h,b:h.styles[h.recommended],p:h.styles[0]})).sort((a,b)=>b.b.versus.effect.mean-a.b.versus.effect.mean);
+ const g=H.filter(h=>h.recommended).map(h=>({h,b:h.styles[h.recommended],p:h.styles[0]})).sort((a,b)=>b.b.over_popular.effect.mean-a.b.over_popular.effect.mean);
  $('view').innerHTML=`<section class="band deep"><h1>${g.length?`On ${g.length} heroes, most Oracle players run the weaker build`:`Builds for all ${H.length} heroes`}</h1>
  <p style="margin:14px 0 0">Item builds for ${H.length} Deadlock heroes from ${n0(F.matches)} ranked matches at Oracle 1 and above, ${span}, all since the last balance patch. ${g.length?'Below: heroes whose best build is not the most played one, and by how much it wins more once soul lead, time, rank and who plays it are accounted for.':''}</p>
- ${g.length?`<div class="gaps">${g.map(({h,b,p})=>`<a class="gap" href="#${slug(h.name)}"><b>${esc(h.name)}</b><span><b>${esc(b.name)}</b> <span class="dim">played by ${pc(b.share)}; most play ${esc(p.name)} (${pc(p.share)})</span></span>${ci(b.versus.effect,10,'wide')}<span></span></a>`).join('')}</div><p class="dim small" style="margin-top:10px">Points of win rate against the hero’s other builds, with the 95% range. The line in the middle of each bar is zero.</p>`:''}</section>
+ ${g.length?`<div class="gaps">${g.map(({h,b,p})=>`<a class="gap" href="#${slug(h.name)}"><b>${esc(h.name)}</b><span><b>${esc(b.name)}</b> <span class="dim">played by ${pc(b.share)}; most play ${esc(p.name)} (${pc(p.share)})</span></span>${ci(b.over_popular.effect,6,'wide')}</a>`).join('')}</div><p class="dim small" style="margin-top:10px">Points of win rate over the most played build, with the 95% range. The line on the left is zero.</p>`:''}</section>
  <section class="band"><h2>All heroes</h2><div class="tools"><label for="sort">Sort by</label><select id="sort"><option value="name">Name</option><option value="games">Most played</option><option value="styles">Number of builds</option></select></div><div class="heroes" id="grid"></div></section>`;
  const draw=()=>{const k=$('sort').value;$('grid').innerHTML=[...H].sort((a,b)=>k=='name'?a.name.localeCompare(b.name):k=='games'?b.games-a.games:b.styles.length-a.styles.length||a.name.localeCompare(b.name)).map(h=>`<a class="hero" href="#${slug(h.name)}">${face(h)}<h3>${esc(h.name)}</h3><span class="dim small">${h.styles.map(s=>esc(s.name)).join('<br>')}</span></a>`).join('')};
  $('sort').onchange=draw;draw();
@@ -136,7 +136,11 @@ function abilities(h,s){
 function imbues(s){const r=Object.entries(s.imbues);if(!r.length)return'';
  return`<h2>Imbue targets</h2><table class="stack"><thead><tr><th>Item</th><th>Put it on</th><th>Instead</th></tr></thead><tbody>${r.map(([i,a])=>`<tr><td>${it(i)}</td><td><b>${esc(abil(a[0].ability).n)}</b> (${pc(a[0].share)} of ${n0(a[0].n/a[0].share)})</td><td class="dim">${a.slice(1).filter(x=>x.share>=.1).map(x=>`${esc(abil(x.ability).n)} ${pc(x.share)}`).join(', ')}</td></tr>`).join('')}</tbody></table>`}
 
-function sales(s){return`<h2>What to sell</h2>${s.sales.length?`<p>Selling returns half the price. When slots run out, owners let these go:</p><table class="stack"><thead><tr><th>Item</th><th>Sold by</th><th>Around</th><th>Usually for</th></tr></thead><tbody>${s.sales.map(r=>`<tr><td>${it(r.item)}</td><td>${pc(r.share)} of ${n0(r.n)} owners</td><td>${clock(r.time)}</td><td>${r.for.length?list(r.for):'<span class="dim">no clear pattern</span>'}</td></tr>`).join('')}</tbody></table>`:'<p>Players of this build rarely sell anything. Their early items turn into upgrades instead.</p>'}`}
+function sales(s){
+ const on=new Set(s.path.map(p=>p.item)),a=s.sales.filter(r=>on.has(r.item)),b=s.sales.filter(r=>!on.has(r.item)).slice(0,6);
+ const row=r=>`<tr><td>${it(r.item)}</td><td>${pc(r.share)} of ${n0(r.n)} owners</td><td>${clock(r.time)}</td><td>${r.for.length?list(r.for):'<span class="dim">no clear pattern</span>'}</td></tr>`;
+ const table=x=>`<table class="stack"><thead><tr><th>Item</th><th>Sold by</th><th>Around</th><th>Usually for</th></tr></thead><tbody>${x.map(row).join('')}</tbody></table>`;
+ return`<h2>What to sell</h2><p>Selling returns half the price. ${a.length?'When slots run out, let these go first, from the top:':'Items on this path are rarely sold: they turn into upgrades or stay.'}</p>${a.length?table(a):''}${b.length?`<h3 style="margin-top:18px">Early buys that are not on the path</h3><p>If you bought one of these in lane, sell it around these times.</p>${table(b)}`:''}`}
 
 function openings(s){const o=s.openings.filter(o=>o.share>=.03);
  return`<h2>First two items</h2><table class="stack"><thead><tr><th>Buy</th><th>Players</th><th>Souls at 9:00</th><th>Win rate against other starts</th></tr></thead><tbody>${o.map(o=>`<tr><td>${o.items.map(it).join(' then ')}</td><td>${pc(o.share)} (${n0(o.n)})</td><td>${o.souls9==null?'<span class="dim">not enough data</span>':`${sg(o.souls9,0)} <span class="dim small">± ${n0(1.96*o.souls9_se)}</span>`}</td><td>${o.effect?ci(o.effect):verdict()}</td></tr>`).join('')}</tbody></table>`}
@@ -155,7 +159,9 @@ function hero(h,k){
  const cards=h.styles.length>1?`<nav class="styles" aria-label="Builds">${h.styles.map((x,i)=>`<a class="style" href="#${slug(h.name)}${i==h.recommended?'':'-'+(i+1)}" ${i==k?'aria-current="page"':''}><h3>${esc(x.name)} ${i==h.recommended?'<span class="tag">start here</span>':''}</h3><p class="dim small">${x.signature.map(q=>esc(item(q).n)).join(', ')}</p><p class="small">Played by ${pc(x.share)}${x.versus&&x.versus.effect?`, ${sg(x.versus.effect.mean)} points`:''}</p></a>`).join('')}</nav>`:'';
  const top=`<section class="band deep"><div class="head">${face(h)}<div><h1>${esc(h.name)}${thin(h)}</h1><p class="dim" style="margin:6px 0 0">${n0(h.games)} games by ${n0(h.accounts)} players, ${span}</p></div></div>${cards}`;
  if(!s.path){$('view').innerHTML=top+`</section><section class="band"><h2>Not enough data</h2><p>Only ${n0(s.games)} games of this build were played in this window. That is too few for a build we would stand behind.</p></section>`;return}
+ const o=s.over_popular&&s.over_popular.effect,pop=h.styles[0].name;
  const why=h.styles.length<2?'Oracle players build this hero one way: no split into different builds was stable enough to show.':
+  rec&&o?`This build wins <b>${sg(o.mean)} points</b> more than the most played one, ${esc(pop)} (95% range ${range(o)}). Comparing only the same players’ games with each other gives ${sg(o.within)} ± ${(1.96*o.within_se).toFixed(1)}.`:
   !e?'':e.verdict=='clearly helps'?`This build wins <b>${sg(e.mean)} points</b> more than the hero’s other builds (95% range ${range(e)})${e.within>0?`. The same players also do better with it: ${sg(e.within)} ± ${(1.96*e.within_se).toFixed(1)}`:''}.`:
   e.verdict=='clearly worse'?`This build wins <b>${sg(e.mean)} points</b> less than the hero’s other builds (95% range ${range(e)}). ${rec?'':'Consider the one marked “start here”.'}`:
   `Compared with the hero’s other builds: ${sg(e.mean)} points (95% range ${range(e)}), which is too close to call.${rec?' It is listed first because it is the most played.':''}`;
@@ -180,16 +186,16 @@ function method(){
  <section class="band"><div class="two"><div><h2>The method</h2>
  <h3>1. How likely was a win at that moment?</h3><p>A model reads the state of the match at any second: time, soul lead, item lead, objectives, both teams’ heroes and player ranks. It never sees which items were bought. Each match is scored by a model that did not train on it.</p>
  <h3>2. Is the item better than what else those souls could buy?</h3><p>A purchase is compared with other purchases for the same souls, by players of the same hero and build, at about the same time and win chance, who do not own the item yet.</p>
- <h3>3. Is it the item, or the player?</h3><p>Some builds are simply played by better players. So each comparison is also made inside one player’s own games, and the two answers are weighed by how much they usually disagree. About a quarter of the apparent item effects turned out to be the players.</p>
+ <h3>3. Is it the item, or the player?</h3><p>Some builds are simply played by better players. So each comparison is also made inside one player’s own games, and the two answers are weighed by how much they usually disagree. About ${pc(1-C.plain_vs_within_slope)} of the apparent item effects turned out to be the players.</p>
  <h3>4. Small samples shrink</h3><p>Estimates from few games are pulled toward what the item does on all heroes. That keeps a lucky streak from topping the list.</p></div>
  <div><h2>&nbsp;</h2><h3>5. Which builds does the hero have?</h3><p>Players are grouped by what their first 16,000 souls bought. A split is shown only if two random halves of the players give the same groups, each group is at least 10% of players, and the groups really buy different things.</p>
  <h3>6. One order that works as a whole</h3><p>The path is grown one purchase at a time. At each step it looks up real players of that build with nearly the same items at the same spend, and sees what they bought next. Every step is checked against the shop rules: component credit, half price back on sales, slots opened by Walkers, four active items.</p>
  <h3>7. Say when it is not known</h3><p>Every number comes with its sample size and a 95% range. When the range includes zero, the page says “too close to call”, and most of the time that is the honest answer.</p></div></div></section>
  <section class="band deep"><h2>Does it hold up on games it has not seen?</h2><p>Builds were made from the first 80% of the window and scored on the last 20%. “Same player” compares a player’s own games with each other, which removes player skill but needs more data.</p>
- <table class="stack"><thead><tr><th>Points of win rate in unseen games</th><th>All players</th><th>Same player</th><th class="num">Heroes</th></tr></thead><tbody>
- ${row('Playing the recommended build instead of the hero’s other builds',rs.all,6)}${row('… when it is not the most played one',rs['not the most played'],6)}
- ${L.map(k=>row(`Being 10% closer to our item set at ${n0(k)} souls`,h[k].ours,1)).join('')}
- ${row(`The same for a plain “most popular” path at ${n0(L[0])} souls`,h[L[0]].popular,1)}</tbody></table>
+ <table class="stack"><thead><tr><th>Points of win rate in unseen games</th><th>All players</th><th>Same player</th><th class="num">Hero builds</th></tr></thead><tbody>
+ ${row('Playing the recommended build instead of the hero’s other builds',rs['over others'],6)}${row('Playing it instead of the most played build',rs['over popular'],6,'Heroes where the two differ')}
+ ${L.map(k=>row(`Being 10% closer to the recommended items at ${n0(k)} souls`,h[k].ours,1)).join('')}
+ ${L.map(k=>row(`Being 10% closer to our path inside one build at ${n0(k)} souls`,h[k]['inside a style'],1)).join('')}</tbody></table>
  <p style="margin-top:14px">Read this as: <b>which build you play matters; the exact order inside it matters much less.</b> In these tests the choice of build is worth points of win rate, while swapping single items around inside a build is worth fractions of a point.</p></section>
  <section class="band"><div class="two"><div><h2>Other checks</h2>
  <h3>Shuffled items</h3><p>With item names shuffled among comparable purchases, every true effect is zero. ${(100*C['placebo_share_beyond_1.96']).toFixed(1)}% of results still looked significant, against 5% expected, so all ranges on this site are widened by ${(100*(C.error_inflation-1)).toFixed(0)}%.</p>

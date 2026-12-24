@@ -23,6 +23,7 @@ DISCOUNT = 0.6  # each later purchase counts this much less
 CLOSE = 0.4  # an alternative must be at least this common to be considered
 EFFECT_WEIGHT = 0.25  # one point of win rate is worth a 28% lead in adoption
 MAINSTREAM = 0.5  # how strongly the whole style's habits hold back rare side paths
+FIRST = 0.65  # buy j before k if this many of those who buy both do so
 CATCH_UP = 1.0  # pull toward items most of the style already holds at this spend
 MAX_STEPS = 34
 
@@ -55,6 +56,8 @@ class PathBuilder:
         self.curve_t = np.concatenate([[0], GRID[ok]])
         self.curve_nw = np.maximum.accumulate(np.concatenate([[600], self.curve[ok]]))
         self.has = g.bought_at < NEVER
+        self.has_rate = self.has.mean(0)
+        self._before: dict[int, np.ndarray] = {}
         end = g.nw.max(1)
         self.final_median = float(np.median(end))
         self.cap = float(np.quantile(end, 0.8))
@@ -91,8 +94,28 @@ class PathBuilder:
             cut = np.partition(sim, -keep)[-keep]
             sel = sim >= cut
             players, e, now, theirs, sim = players[sel], e[sel], now[sel], theirs[sel], sim[sel]
-        weight = np.exp(8 * (sim - sim.max()))
+        weight = np.exp(8 * (sim - sim.max(initial=0)))
         return players, e, now[:, 0], theirs, sim, weight, usual
+
+    def _comes_first(self, k: int, open_items: np.ndarray) -> int:
+        """Put first what players who own both items bought first."""
+        seen = {k}
+        while True:
+            ahead = open_items & self._usually_before(k)
+            ahead[list(seen)] = False
+            if not ahead.any():
+                return k
+            k = int(np.argmax(np.where(ahead, self.has_rate, -1)))
+            seen.add(k)
+
+    def _usually_before(self, k: int) -> np.ndarray:
+        if k not in self._before:
+            when = self.g.bought_at[self.has[:, k]]
+            both = when < NEVER
+            n = both.sum(0)
+            first = (both & (when < when[:, [k]])).sum(0)
+            self._before[k] = (n >= 100) & (first >= FIRST * n)
+        return self._before[k]
 
     def _sale(self, held, buying, players, e, now, theirs, weight) -> int:
         """Which held item similar players give up around now."""
@@ -110,6 +133,18 @@ class PathBuilder:
         return int(np.argmax(rate))
 
     def build(self) -> list[PathStep]:
+        """Two passes: the first settles which items, the second their order.
+
+        Going step by step, a cheap early item can be overlooked until it is late.
+        Once the whole set is known, it is bought when players normally buy it.
+        """
+        planned = np.zeros(len(self.ix), bool)
+        planned[[s.item for s in self._grow(None)]] = True
+        steps = self._grow(planned)
+        self._check(steps)
+        return steps
+
+    def _grow(self, planned: np.ndarray | None) -> list[PathStep]:
         g, ix = self.g, self.ix
         held = np.zeros(len(ix), bool)
         used = np.zeros(len(ix), bool)
@@ -149,6 +184,8 @@ class PathBuilder:
                 close, np.log(np.maximum(score, 1e-9)) + self.weight * self.theta[phase], -np.inf
             )
             k = int(np.argmax(value))
+            if planned is not None:
+                k = self._comes_first(k, planned & ~blocked)
             merged = held & ix.contains[k]
             price = int(ix.cost[k] - ix.cost[merged].sum())
             slots = self._open_slots(players, e, weight, slots)
@@ -175,7 +212,6 @@ class PathBuilder:
             used[k] = True
             used |= merged
             spent += price
-        self._check(steps)
         return steps
 
     def _check(self, steps: list[PathStep]) -> None:

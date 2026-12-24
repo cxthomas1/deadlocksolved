@@ -58,7 +58,7 @@ def _effects_pass(hid: int) -> dict:
         ],
         "all": [],
         "train": [],
-        "style_train": _versus(g.subset(train), label[train], len(found)),
+        "style_train": _over_popular(g.subset(train), label[train], len(found)),
     }
     for i in range(len(found)):
         mine = g.subset(label == i)
@@ -82,11 +82,20 @@ def _versus(g: HeroGames, label, count: int) -> list[dict | None]:
     return [rows.get(i) for i in range(count)]
 
 
-def _best_style(rows: list[dict | None]) -> int:
-    """The style to show first: the most played one unless another is clearly better."""
+def _over_popular(g: HeroGames, label, count: int) -> list[dict | None]:
+    """Each other style directly against the most played one (style 0)."""
+    out: list[dict | None] = [None]
+    for i in range(1, count):
+        p = np.flatnonzero((label == 0) | (label == i))
+        out.append(skills.compare(g, p, np.zeros(len(p), np.int64), label[p]).get(i))
+    return out
+
+
+def _best_style(over_popular: list[dict | None]) -> int:
+    """The style to show first: the most played one unless another clearly beats it."""
     good = [
         (r["effect"]["mean"], i)
-        for i, r in enumerate(rows)
+        for i, r in enumerate(over_popular)
         if r and r.get("effect") and r["effect"]["verdict"] == "clearly helps"
     ]
     return max(good)[1] if good else 0
@@ -156,7 +165,7 @@ def _validate_pass(args) -> dict:
     hid, theta, pick = args
     label = np.load(_style_file(hid))
     g = _load(hid)
-    out = {"hero": hid, "inside": [], "pick": None}
+    out = {"hero": hid, "inside": [], "pick": None, "pick over popular": None}
     chosen = None
     for i, th in enumerate(theta):
         fit = g.subset((label == i) & g.train)
@@ -172,7 +181,7 @@ def _validate_pass(args) -> dict:
     out["ours beyond popular"] = _held_out(test, chosen, popular)
     if len(theta) > 1:
         out["pick"] = _versus(test, label[~g.train], len(theta))[pick]
-        out["pick"]["changed"] = pick != 0
+        out["pick over popular"] = _over_popular(test, label[~g.train], len(theta))[pick]
     return out
 
 
@@ -215,12 +224,13 @@ def _build_pass(args) -> dict:
     hero_ids = np.array(sorted(assets.heroes))
     styles = []
     versus = _versus(whole, label, len(info["styles"]))
+    over_popular = _over_popular(whole, label, len(info["styles"]))
     for i, s in enumerate(info["styles"]):
         g = whole.subset(label == i)
         eff, post = info["all"][i], posts[i]
         row = {**s, "games": g.n, "signature": [int(ix.ids[k]) for k in s["signature"]]}
         row["accounts"] = len(np.unique(g.account))
-        row["versus"] = versus[i]
+        row["versus"], row["over_popular"] = versus[i], over_popular[i]
         if g.n < MIN_STYLE_GAMES:
             row["confidence"] = "not enough data"
             styles.append(row)
@@ -284,7 +294,7 @@ def _build_pass(args) -> dict:
         row["sales"] = [
             {**r, "item": int(ix.ids[r["item"]]), "for": [int(ix.ids[k]) for k in r["for"]]}
             for r in skills.sales(g)
-        ][:8]
+        ]
         situational = []
         for k in np.argsort(-rate):
             k = int(k)
@@ -444,10 +454,9 @@ def _checks(results, validated, spread, facts, agreement) -> dict:
             for name in ("ours", "popular", "ours beyond popular")
         }
         held[str(mark)]["inside a style"] = _pool([s[i] for v in validated for s in v["inside"]])
-    picks = [v["pick"] for v in validated if v["pick"] and "contrast" in v["pick"]]
     held["recommended style"] = {
-        "all": _pool([p["contrast"] for p in picks]),
-        "not the most played": _pool([p["contrast"] for p in picks if p["changed"]]),
+        name: _pool([v[key]["contrast"] for v in validated if v[key] and "contrast" in v[key]])
+        for name, key in (("over others", "pick"), ("over popular", "pick over popular"))
     }
     return {
         "placebo_z_sd": float(z.std()),
@@ -499,6 +508,7 @@ def run(work: Path, assets: Assets, facts: dict, client, out: Path) -> dict:
     styles = [s for b in builds for s in b["styles"]]
     families = {
         "styles": _settle_family([s["versus"] for s in styles]),
+        "styles_over_popular": _settle_family([s["over_popular"] for s in styles]),
         "openings": _settle_family([o for s in styles for o in s.get("openings", [])]),
         "maxed_first": _settle_family(
             [m for s in styles if "abilities" in s for m in s["abilities"]["maxed_first"]]
@@ -513,7 +523,7 @@ def run(work: Path, assets: Assets, facts: dict, client, out: Path) -> dict:
     checks["families"], checks["error_inflation"] = families, inflate
     out.mkdir(parents=True, exist_ok=True)
     for b in builds:
-        b["recommended"] = _best_style([s["versus"] for s in b["styles"]])
+        b["recommended"] = _best_style([s["over_popular"] for s in b["styles"]])
         (out / f"{b['id']}.json").write_text(json.dumps(b))
     summary = {"facts": facts, "checks": checks, "built_at": int(time.time())}
     (out / "summary.json").write_text(json.dumps(summary, indent=1))

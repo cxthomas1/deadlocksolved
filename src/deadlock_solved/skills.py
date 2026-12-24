@@ -149,7 +149,7 @@ def sales(g: HeroGames, min_share=0.10) -> list[dict]:
     for k in np.unique(g.b_item[truly]):
         rows = np.flatnonzero(g.b_item == k)
         sold = rows[truly[rows]]
-        if len(rows) < 200 or len(sold) < min_share * len(rows):
+        if len(rows) < max(200, 0.05 * g.n) or len(sold) < min_share * len(rows):
             continue
         when = g.b_player[sold].astype(np.int64) * 40000 + g.b_gone[sold]
         nxt = np.searchsorted(key, when - 5)
@@ -167,7 +167,7 @@ def sales(g: HeroGames, min_share=0.10) -> list[dict]:
                 "for": [int(i) for i in best if repl[i] >= max(20, 0.05 * len(sold))],
             }
         )
-    return sorted(out, key=lambda r: -r["share"] * r["n"])
+    return sorted(out, key=lambda r: -r["share"])
 
 
 def triggers(g: HeroGames, item: int, hero_ids: np.ndarray, top=3) -> list[dict]:

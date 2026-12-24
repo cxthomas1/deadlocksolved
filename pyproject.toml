@@ -23,3 +23,6 @@ pythonpath = ["src"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.setuptools.package-data]
+deadlock_solved = ["page.html"]
