@@ -24,6 +24,7 @@ class ItemIndex:
         self.slot = np.array([("weapon", "vitality", "spirit").index(i.slot) for i in items])
         self.active = np.array([i.active for i in items])
         self.imbue = np.array([i.imbue for i in items])
+        self.melee = np.array([i.melee for i in items])
         self.name = [i.name for i in items]
         n = len(items)
         # contains[u, c]: upgrade u was built from item c, directly or not

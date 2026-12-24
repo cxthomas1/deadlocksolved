@@ -14,6 +14,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from . import config
 from .assets import Assets
 
 log = logging.getLogger(__name__)
@@ -66,8 +67,7 @@ class Matches:
         return np.repeat(self.team0_won, 12) == (self.team == 0)
 
 
-def load_matches(folders: list[Path], assets: Assets, limit_files: int | None = None) -> Matches:
-    files = [f for d in folders for f in sorted(d.glob("*.parquet"))][:limit_files]
+def load_matches(files: list[Path], assets: Assets) -> Matches:
     table = pa.concat_tables([pq.read_table(f) for f in files]).combine_chunks()
 
     def col(name):
@@ -317,9 +317,12 @@ class WinModel:
         return out
 
 
-def prepare(folders: list[Path], assets: Assets, out: Path, limit_files=None) -> dict:
-    """Fit the win model and write one .npz per hero. Returns run facts."""
-    m = load_matches(folders, assets, limit_files)
+def prepare(files: list[Path], assets: Assets, out: Path, fallback=()) -> dict:
+    """Fit the win model and write one .npz per hero. Returns run facts.
+
+    Matches below the Oracle floor count only for the `fallback` heroes.
+    """
+    m = load_matches(files, assets)
     log.info("%d matches, dropped %s", len(m.match_id), m.dropped)
     ids = np.array(sorted(assets.catalog.items))
     cost = np.array([assets.catalog[i].cost for i in ids])
@@ -357,15 +360,17 @@ def prepare(folders: list[Path], assets: Assets, out: Path, limit_files=None) ->
             rows = np.flatnonzero(is0[:, slot] == (team == 0))
             on_team[team][rows, h[rows, slot]] = True
 
+    use = np.repeat(m.badge >= config.MIN_BADGE, 12) | np.isin(m.hero, list(fallback))
     split = np.quantile(m.start, 0.8)  # the last fifth is held out for validation
     out.mkdir(parents=True, exist_ok=True)
     order_b = np.argsort(m.hero[m.b_player], kind="stable")
     order_a = np.argsort(m.hero[m.a_player], kind="stable")
     hb, ha = m.hero[m.b_player][order_b], m.hero[m.a_player][order_a]
     for hid in hero_ids:
-        p = np.flatnonzero(m.hero == hid)
+        p = np.flatnonzero((m.hero == hid) & use)
         b = order_b[slice(*np.searchsorted(hb, [hid, hid + 1]))]
         a = order_a[slice(*np.searchsorted(ha, [hid, hid + 1]))]
+        b, a = b[use[m.b_player[b]]], a[use[m.a_player[a]]]
         pm = p // 12
         team = m.team[p]
         bm, bt = match[b], m.b_t[b]

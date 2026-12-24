@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .effects import contrast
 from .hero import HeroGames
 from .model import NEVER
 
@@ -19,28 +20,23 @@ def _state_at(g: HeroGames, player, t):
 
 
 def compare(g: HeroGames, player, t, option) -> dict[int, dict]:
-    """Adjusted win difference of each option against all the others.
+    """Each option against all the others, adjusted; see effects.contrast.
 
-    One row per player: the moment they chose. Controls for win probability,
-    time and rank at that moment.
+    One row per player-game: the moment they chose. Controls for win
+    probability, time and rank at that moment, and for who usually chooses it.
     """
     logit = _state_at(g, player, t)
     y = g.won[player] - 1 / (1 + np.exp(-logit))
     tm = t / 600.0
     base = np.column_stack([np.ones(len(y)), logit, tm, tm**2, logit * tm, g.skill[player] / 6])
+    base = base[:, np.append(True, base[:, 1:].std(0) > 1e-9)]
     out = {}
     for o in np.unique(option):
-        d = (option == o).astype(float)
+        d = option == o
         n = int(d.sum())
-        row = {"n": n, "share": float(d.mean()), "est": None, "se": None}
+        out[int(o)] = {"n": n, "share": float(d.mean())}
         if n >= 200 and len(d) - n >= 200:
-            x = np.column_stack([d, base])
-            xtx = np.linalg.pinv(x.T @ x)
-            beta = xtx @ (x.T @ y)
-            e = y - x @ beta
-            cov = xtx @ ((x * e[:, None] ** 2).T @ x) @ xtx
-            row["est"], row["se"] = float(100 * beta[0]), float(100 * np.sqrt(cov[0, 0]))
-        out[int(o)] = row
+            out[int(o)]["contrast"] = vars(contrast(y, d, g.account[player], base=base))
     return out
 
 

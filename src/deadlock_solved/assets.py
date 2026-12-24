@@ -48,6 +48,7 @@ def load(client) -> Assets:
             ),
             active=bool(i.get("is_active_item")),
             imbue=bool(i.get("imbue")),
+            melee="melee" in str(i.get("description", "")).lower(),
         )
         for k, i in shop.items()
     )

@@ -1,11 +1,21 @@
-"""How much an item helps, compared with what else was bought in its place.
+"""How much a choice helps, compared with what else was chosen in its place.
 
-Each purchase is compared with purchases of other items at the same price, by
-the same hero and style, at about the same time and win probability, by players
-who did not own the item yet. What remains of own soul lead and player rank
-inside a cell is removed by regression first.
+An item purchase is compared with other purchases for the same souls, by the
+same hero and style, at about the same time and win probability, by players who
+did not own the item yet. What remains of own soul lead and player rank inside a
+cell is removed by regression first.
 
-This is an adjusted association, not proof of cause: a player's reasons for
+Who makes a choice matters as much as the choice: some builds are simply played
+by better players. So every effect is split in two (Mundlak's method):
+
+* within:  the same player's games with and without the choice
+* between: players who often make the choice against players who rarely do
+
+The within part is cleaner but noisy, the between part is precise but carries
+player quality. `settle` measures how far the two disagree over all choices and
+weighs them accordingly.
+
+These are adjusted associations, not proof of cause: a player's reasons for
 buying (an enemy hero, a losing lane) are only partly visible in the data.
 """
 
@@ -18,21 +28,114 @@ import numpy as np
 from .hero import HeroGames
 
 TIME_EDGES = np.array([0, 240, 480, 720, 960, 1200, 1500, 1800, 2100, 2700])
+PRICE_EDGES = np.array([0, 801, 1601, 3201, 4801])  # souls paid after component credit
 W_CELLS = 8
 MIN_BUYS = 100  # below this no estimate is even attempted
+CONTROLS = 6  # compare with at most this many other purchases per purchase ...
+MIN_CONTROLS = 30_000  # ... or this many, whichever is more
+LANE_END = 600  # the same item can be worth more or less after the lane
+
+
+@dataclass
+class Contrast:
+    """One comparison, in points of win rate."""
+
+    plain: float  # all games together
+    plain_se: float
+    within: float  # same player with and without
+    within_se: float
+    gap: float  # between minus within
+    gap_var: float
+    cov: float  # covariance of within and gap
+
+
+def _demean(v, cell, count):
+    return v - (np.bincount(cell, v, len(count)) / np.maximum(count, 1))[cell]
+
+
+def contrast(y, d, account, base=None, cell=None, habit=None) -> Contrast:
+    """Regress y on d, holding fixed the player's average d (and base or cells).
+
+    `habit` groups the rows over which that average is taken (default: the
+    account). It must never mix rows of one game: they share one result, which
+    would hide any effect. Errors are clustered by player account.
+    """
+    y, d = y.astype(np.float64), d.astype(np.float64)
+    habit = account if habit is None else habit
+    usual = (np.bincount(habit, d) / np.maximum(np.bincount(habit), 1))[habit]
+    if cell is not None:
+        count = np.bincount(cell)
+        y, d, usual = (_demean(v, cell, count) for v in (y, d, usual))
+    if base is not None:
+        coef = np.linalg.lstsq(base, np.column_stack([y, d, usual]), rcond=None)[0]
+        y, d, usual = (np.column_stack([y, d, usual]) - base @ coef).T
+    dd = d @ d
+    if dd < 1e-9:
+        return Contrast(*[np.nan] * 7)
+    plain = d @ y / dd
+    score = np.bincount(account, d * (y - plain * d))
+    plain_se = np.sqrt(score @ score) / dd
+
+    a = np.array([[dd, d @ usual], [d @ usual, usual @ usual]])
+    if np.linalg.cond(a) > 1e8:  # nobody switches, or everybody plays one game
+        return Contrast(100 * plain, 100 * plain_se, *[np.nan] * 5)
+    inv = np.linalg.inv(a)
+    beta = inv @ np.array([d @ y, usual @ y])
+    e = y - beta[0] * d - beta[1] * usual
+    s = np.stack([np.bincount(account, d * e), np.bincount(account, usual * e)])
+    v = inv @ (s @ s.T) @ inv * 1e4
+    return Contrast(
+        100 * plain, 100 * plain_se,
+        100 * beta[0], np.sqrt(v[0, 0]), 100 * beta[1], v[1, 1], v[0, 1],
+    )  # fmt: skip
+
+
+def selection_sd(gap, gap_var) -> float:
+    """Typical size of player quality in the between part, over many choices."""
+    ok = np.isfinite(gap) & np.isfinite(gap_var) & (gap_var > 0)
+    if ok.sum() < 5:
+        return np.inf
+    lo, hi = 0.0, 400.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        q = (gap[ok] ** 2 / (gap_var[ok] + mid)).sum()
+        lo, hi = (mid, hi) if q > ok.sum() else (lo, mid)
+    return float(np.sqrt((lo + hi) / 2))
+
+
+def settle(within, within_se, gap, gap_var, cov, select_sd):
+    """Best mix of the within and between estimates. Works on arrays."""
+    if not np.isfinite(select_sd):
+        return within, within_se
+    # between = within + gap, trusted less by the spread of player quality.
+    wv = within_se**2
+    bv = wv + gap_var + 2 * cov + select_sd**2
+    c = wv + cov
+    k = np.clip((wv - c) / np.maximum(wv + bv - 2 * c, 1e-12), 0, 1)  # weight of between
+    est = within + k * gap
+    var = (1 - k) ** 2 * wv + k**2 * bv + 2 * k * (1 - k) * c
+    return est, np.sqrt(var)
 
 
 @dataclass
 class Effects:
     """Per-item arrays over the whole catalog; nan where not estimated."""
 
-    est: np.ndarray  # points of win rate
-    se: np.ndarray
+    plain: np.ndarray  # points of win rate
+    plain_se: np.ndarray
+    within: np.ndarray
+    within_se: np.ndarray
+    gap: np.ndarray
+    gap_var: np.ndarray
+    cov: np.ndarray
     buys: np.ndarray
     raw: np.ndarray  # plain win rate of buyers, for the "why not raw" display
     before: np.ndarray  # buyers' average win chance just before buying
     lead: np.ndarray  # median soul lead over the average enemy at purchase
     when: np.ndarray  # median purchase second
+
+    def settled(self, select_sd: float):
+        return settle(self.within, self.within_se, self.gap, self.gap_var, self.cov, select_sd)
 
 
 def _residual(g: HeroGames, rows, y):
@@ -56,70 +159,83 @@ def _residual(g: HeroGames, rows, y):
     return r - x @ beta, w
 
 
-LANE_END = 600  # the same item can be worth more or less after the lane
-
-
-def estimate(g: HeroGames, phase: int | None = None, permute=None) -> Effects:
+def estimate(g: HeroGames, phase: int | None = None, permute=None, seed=0) -> Effects:
     """Effects for one hero and style; phase 0 = lane, 1 = later, None = all.
 
     `permute` is a random generator that shuffles item labels inside each
-    comparison cell: a placebo whose true effects are all zero. Errors are
-    clustered by player account, which also covers repeated rows of a match.
+    comparison cell: a placebo whose true effects are all zero.
     """
-    index = g.index
-    k_items = len(index)
-    nan = np.full(k_items, np.nan)
-    out = Effects(*(nan.copy() for _ in range(7)))
+    k_items = len(g.index)
+    out = Effects(*(np.full(k_items, np.nan) for _ in range(12)))
     out.buys = np.zeros(k_items, int)
-    y_all = g.won[g.b_player].astype(np.float64)
-    tiers = index.tier[g.b_item]
-    owned = g.owned_or_built_at
-    for tier in (1, 2, 3, 4):
-        rows = tiers == tier
-        if phase is not None:
-            rows &= (g.b_t >= LANE_END) == (phase == 1)
-        rows = np.flatnonzero(rows)
-        if len(rows) < 2 * MIN_BUYS:
+    rng = np.random.default_rng(seed)
+    rows = np.arange(len(g.b_item))
+    if phase is not None:
+        rows = rows[(g.b_t >= LANE_END) == (phase == 1)]
+    # In random order, so that any slice of a price group is a random sample of it.
+    rows = rng.permutation(rows)
+    group = np.searchsorted(PRICE_EDGES, g.b_price[rows], side="right") - 1
+    order = np.argsort(group, kind="stable")
+    rows, group = rows[order], group[order]
+    start = np.searchsorted(group, np.arange(len(PRICE_EDGES) + 1))
+
+    y = g.won[g.b_player[rows]].astype(np.float64)
+    t = g.b_t[rows]
+    window = np.searchsorted(TIME_EDGES, t, side="right") - 1
+    r, w = np.zeros(len(rows)), np.zeros(len(rows))
+    cell = np.zeros(len(rows), np.int64)
+    for p in range(len(PRICE_EDGES)):
+        s = slice(start[p], start[p + 1])
+        if s.stop - s.start < 2 * MIN_BUYS:
             continue
-        r, w = _residual(g, rows, y_all[rows])
-        t = g.b_t[rows]
-        cell_t = np.searchsorted(TIME_EDGES, t, side="right") - 1
+        r[s], w[s] = _residual(g, rows[s], y[s])
         # Win-probability bands with equal numbers of purchases.
-        cuts = np.quantile(w, np.linspace(0, 1, W_CELLS + 1)[1:-1])
-        cell = cell_t * W_CELLS + np.searchsorted(cuts, w)
-        cells = len(TIME_EDGES) * W_CELLS
-        item, player = g.b_item[rows], g.b_player[rows]
-        if permute is not None:
-            by_cell = np.argsort(cell, kind="stable")
-            shuffled = np.lexsort((permute.random(len(rows)), cell))
-            real, item = item, np.empty_like(item)
-            item[by_cell] = real[shuffled]
-        counts = np.bincount(item, minlength=k_items)
-        for k in np.flatnonzero(counts >= MIN_BUYS):
-            buy = item == k
-            other = ~buy & ((owned[player, k] > t) if permute is None else True)
-            nb = np.bincount(cell[buy], minlength=cells)
-            no = np.bincount(cell[other], minlength=cells)
-            both = (nb > 0) & (no > 0)
-            weight = np.where(both, nb * no / np.maximum(nb + no, 1), 0.0)
-            total = weight.sum()
-            out.buys[k] = counts[k]
-            out.raw[k] = 100 * y_all[rows][buy].mean()
-            out.before[k] = 100 * w[buy].mean()
-            out.lead[k] = np.median(g.b_lead[rows][buy])
-            out.when[k] = np.median(t[buy])
-            if total < MIN_BUYS / 2:
-                continue
-            mb = np.bincount(cell[buy], r[buy], cells) / np.maximum(nb, 1)
-            mo = np.bincount(cell[other], r[other], cells) / np.maximum(no, 1)
-            d = (weight * (mb - mo)).sum() / total
-            infl = np.zeros(len(rows))
-            cb, co = cell[buy], cell[other]
-            infl[buy] = (weight / np.maximum(nb, 1))[cb] * (r[buy] - mb[cb])
-            infl[other] = -(weight / np.maximum(no, 1))[co] * (r[other] - mo[co])
-            per_account = np.bincount(g.account[player], infl) / total
-            out.est[k] = 100 * d
-            out.se[k] = 100 * np.sqrt((per_account**2).sum())
+        cuts = np.quantile(w[s], np.linspace(0, 1, W_CELLS + 1)[1:-1])
+        cell[s] = (p * len(TIME_EDGES) + window[s]) * W_CELLS + np.searchsorted(cuts, w[s])
+
+    item, player = g.b_item[rows], g.b_player[rows]
+    account = g.account[player]
+    if permute is not None:
+        by_cell = np.argsort(cell, kind="stable")
+        shuffled = np.lexsort((permute.random(len(rows)), cell))
+        real, item = item, np.empty_like(item)
+        item[by_cell] = real[shuffled]
+    owned = g.owned_or_built_at
+    habit = account * len(TIME_EDGES) + window
+    decision = player.astype(np.int64) * len(TIME_EDGES) + window
+    taken = np.zeros(g.n * len(TIME_EDGES), bool)
+    by_item = np.argsort(item, kind="stable")
+    first = np.searchsorted(item[by_item], np.arange(k_items + 1))
+    for k in range(k_items):
+        buy = by_item[first[k] : first[k + 1]]
+        n = len(buy)
+        out.buys[k] = n
+        if n < MIN_BUYS:
+            continue
+        out.raw[k] = 100 * y[buy].mean()
+        out.before[k] = 100 * w[buy].mean()
+        out.lead[k] = np.median(g.b_lead[rows[buy]])
+        out.when[k] = np.median(t[buy])
+        pools = []
+        for p, paid in enumerate(np.bincount(group[buy], minlength=len(PRICE_EDGES))):
+            if paid:
+                size = start[p + 1] - start[p]
+                take = min(size, max(CONTROLS * paid, MIN_CONTROLS * paid // n))
+                pools.append(np.arange(start[p], start[p] + take))
+        other = np.concatenate(pools)
+        other = other[item[other] != k]
+        if permute is None:
+            other = other[owned[player[other], k] > t[other]]
+        # What the buyer bought alongside it is not an alternative to it.
+        taken[decision[buy]] = True
+        other = other[~taken[decision[other]]]
+        taken[decision[buy]] = False
+        idx = np.concatenate([buy, other])
+        d = np.zeros(len(idx))
+        d[:n] = 1
+        c = contrast(r[idx], d, account[idx], cell=cell[idx], habit=habit[idx])
+        for name, value in vars(c).items():
+            getattr(out, name)[k] = value
     return out
 
 
@@ -127,9 +243,9 @@ def shrink(est: np.ndarray, se: np.ndarray) -> dict[str, np.ndarray]:
     """Pull (group, item) estimates toward each item's value across all groups.
 
     Random-effects model: est ~ N(theta, se^2), theta ~ N(item mean, tau^2),
-    with the item means themselves pulled toward zero (the tier average).
+    with the item means themselves pulled toward zero (the average purchase).
     """
-    ok = np.isfinite(est) & (se > 0)
+    ok = np.isfinite(est) & np.isfinite(se) & (se > 0)
     v = np.where(ok, se, np.inf) ** 2
     e = np.where(ok, est, 0.0)
 
@@ -154,7 +270,7 @@ def shrink(est: np.ndarray, se: np.ndarray) -> dict[str, np.ndarray]:
     item_mean, item_var = np.where(seen, item_mean, 0), np.where(seen, item_var, tau_item2)
     keep = np.where(ok, tau2 / (tau2 + v), 0.0) if tau2 > 0 else np.zeros_like(e)
     mean = keep * e + (1 - keep) * item_mean
-    var = keep * v.clip(max=1e12) * ok + (1 - keep) ** 2 * item_var
+    var = keep * np.where(ok, v, 0.0) + (1 - keep) ** 2 * item_var
     var = np.where(ok, var, tau2 + item_var)
     return {
         "mean": mean,

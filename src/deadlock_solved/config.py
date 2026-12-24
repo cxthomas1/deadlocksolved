@@ -15,6 +15,7 @@ MATCH_MODE = "ranked"  # the API default also includes unranked
 GAME_MODE = "normal"  # no Street Brawl
 MIN_BADGE = 81  # Oracle 1
 FALLBACK_BADGE = 71  # Emissary 1: only for heroes too thin at Oracle+, and labelled
+FALLBACK_MAX_BADGE = 76  # Emissary 6, the last one below Oracle
 MIN_HERO_GAMES = 3000  # below this many Oracle+ games a hero uses the fallback
 
 # Optional override (unix seconds). By default the window starts at the newest

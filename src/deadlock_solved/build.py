@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import multiprocessing
+import os
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -12,11 +14,11 @@ import numpy as np
 
 from . import config, skills
 from .assets import Assets
-from .effects import Effects, estimate, shrink
+from .effects import Effects, contrast, estimate, selection_sd, settle, shrink
 from .hero import HeroGames, ItemIndex
 from .http import ApiError
 from .model import NEVER
-from .path import EFFECT_WEIGHT, PathBuilder, pair_support
+from .path import PathBuilder, pair_support
 from .styles import find_styles
 
 log = logging.getLogger(__name__)
@@ -56,6 +58,7 @@ def _effects_pass(hid: int) -> dict:
         ],
         "all": [],
         "train": [],
+        "style_train": _versus(g.subset(train), label[train], len(found)),
     }
     for i in range(len(found)):
         mine = g.subset(label == i)
@@ -69,6 +72,24 @@ def _effects_pass(hid: int) -> dict:
     out["placebo"] = estimate(g, permute=rng)
     out["halves"] = [estimate(g.subset(half[g.account] == h)) for h in (True, False)]
     return out
+
+
+def _versus(g: HeroGames, label, count: int) -> list[dict | None]:
+    """Each style against the hero's other styles, one contrast per style."""
+    if count < 2:
+        return [None]
+    rows = skills.compare(g, np.arange(g.n), np.zeros(g.n, np.int64), label)
+    return [rows.get(i) for i in range(count)]
+
+
+def _best_style(rows: list[dict | None]) -> int:
+    """The style to show first: the most played one unless another is clearly better."""
+    good = [
+        (r["effect"]["mean"], i)
+        for i, r in enumerate(rows)
+        if r and r.get("effect") and r["effect"]["verdict"] == "clearly helps"
+    ]
+    return max(good)[1] if good else 0
 
 
 def _verdict(mean: float, sd: float, buys: int, rate: float) -> str:
@@ -88,56 +109,75 @@ def _verdict(mean: float, sd: float, buys: int, rate: float) -> str:
     return "too close to call"
 
 
-def _held_out(g: HeroGames, builder: PathBuilder, steps) -> list[tuple[float, float]]:
+def _similarity(g: HeroGames, steps, mark: int):
+    """How close each player's items are to a build when they reach `mark` souls."""
+    ix = g.index
+    target = np.zeros(len(ix), bool)
+    reached = [s for s in steps if s.result.total_needed <= mark]
+    if reached:
+        target[[ix.pos[h] for h in reached[-1].result.held]] = True
+    rows = np.flatnonzero((g.b_spent >= mark) & (g.b_spent - g.b_price < mark))
+    p, t = g.b_player[rows], g.b_t[rows][:, None]
+    have = (g.bought_at[p] <= t) & (g.gone_at[p] > t)
+    both = have @ (ix.cost * target)
+    return rows, both / np.maximum(have @ ix.cost + (ix.cost * target).sum() - both, 1)
+
+
+def _held_out(g: HeroGames, steps, rival=None) -> list[dict | None]:
     """Does being closer to this build go with winning more, in unseen games?
 
-    Returns (points of win rate per 0.1 of similarity, standard error) at each
-    soul landmark, adjusted for win probability and own state at that moment.
+    Points of win rate per 0.1 of similarity at each soul landmark, adjusted for
+    win probability and own state at that moment and for who plays that way.
+    With a `rival` build, similarity to that one is held fixed.
     """
-    ix = g.index
-    ids = {int(i): n for n, i in enumerate(ix.ids)}
     out = []
     for mark in LANDMARKS:
-        target = np.zeros(len(ix), bool)
-        reached = [s for s in steps if s.result.total_needed <= mark]
-        if reached:
-            target[[ids[h] for h in reached[-1].result.held]] = True
-        rows = np.flatnonzero((g.b_spent >= mark) & (g.b_spent - g.b_price < mark))
-        if len(rows) < 300:
-            out.append((np.nan, np.nan))
+        rows, sim = _similarity(g, steps, mark)
+        if len(rows) < 300 or sim.std() < 1e-6:
+            out.append(None)
             continue
-        p, t = g.b_player[rows], g.b_t[rows][:, None]
-        have = (g.bought_at[p] <= t) & (g.gone_at[p] > t)
-        both = have @ (ix.cost * target)
-        sim = both / np.maximum(have @ ix.cost + (ix.cost * target).sum() - both, 1)
+        p = g.b_player[rows]
         logit = g.b_logit[rows]
         y = g.won[p] - 1 / (1 + np.exp(-logit))
-        x = np.column_stack(
-            [sim * 10, np.ones(len(p)), logit, g.b_share[rows], g.skill[p] / 6, g.b_t[rows] / 600]
-        ).astype(float)
-        xtx = np.linalg.pinv(x.T @ x)
-        beta = xtx @ (x.T @ y)
-        e = (y - x @ beta)[:, None] * x
-        cov = xtx @ (e.T @ e) @ xtx
-        out.append((float(100 * beta[0]), float(100 * np.sqrt(cov[0, 0]))))
+        base = [np.ones(len(p)), logit, g.b_share[rows], g.skill[p] / 6, g.b_t[rows] / 600]
+        if rival is not None:
+            other = _similarity(g, rival, mark)[1]
+            if np.abs(other - sim).max() < 1e-9:
+                out.append(None)
+                continue
+            base.append(other * 10)
+        c = contrast(y, sim * 10, g.account[p], base=np.column_stack(base))
+        out.append({**vars(c), "typical": float(sim.mean())})
     return out
 
 
 def _validate_pass(args) -> dict:
     """Build from training games only, then score on the held-out fifth."""
-    hid, theta = args
+    hid, theta, pick = args
     label = np.load(_style_file(hid))
     g = _load(hid)
-    out = {"hero": hid, "styles": []}
+    out = {"hero": hid, "inside": [], "pick": None}
+    chosen = None
     for i, th in enumerate(theta):
         fit = g.subset((label == i) & g.train)
         test = g.subset((label == i) & ~g.train)
-        row = {}
-        for name, weight in (("ours", EFFECT_WEIGHT), ("popular", 0.0)):
-            builder = PathBuilder(fit, th, weight)
-            row[name] = _held_out(test, builder, builder.build())
-        out["styles"].append(row)
+        steps = PathBuilder(fit, th).build()
+        chosen = steps if i == pick else chosen
+        out["inside"].append(_held_out(test, steps))
+    # What a popularity-only site would show: one path for the whole hero.
+    popular = PathBuilder(g.subset(g.train), np.zeros_like(theta[0]), 0.0).build()
+    test = g.subset(~g.train)
+    out["ours"] = _held_out(test, chosen)
+    out["popular"] = _held_out(test, popular)
+    out["ours beyond popular"] = _held_out(test, chosen, popular)
+    if len(theta) > 1:
+        out["pick"] = _versus(test, label[~g.train], len(theta))[pick]
+        out["pick"]["changed"] = pick != 0
     return out
+
+
+def _num(x, digits=2):
+    return None if not np.isfinite(x) else round(float(x), digits)
 
 
 def _item_row(k, phase, eff: list[Effects], post, rate) -> dict:
@@ -148,9 +188,12 @@ def _item_row(k, phase, eff: list[Effects], post, rate) -> dict:
         "mean": round(mean, 2),
         "sd": round(sd, 2),
         "buys": buys,
-        "raw": None if np.isnan(e.raw[k]) else round(float(e.raw[k]), 1),
-        "before": None if np.isnan(e.before[k]) else round(float(e.before[k]), 1),
-        "lead": None if np.isnan(e.lead[k]) else round(float(e.lead[k])),
+        "raw": _num(e.raw[k], 1),
+        "before": _num(e.before[k], 1),
+        "lead": _num(e.lead[k], 0),
+        "plain": _num(e.plain[k]),
+        "within": _num(e.within[k]),
+        "within_se": _num(e.within_se[k]),
         "verdict": _verdict(mean, sd, buys, rate),
     }
 
@@ -171,17 +214,13 @@ def _build_pass(args) -> dict:
     whole = _load(hid)
     hero_ids = np.array(sorted(assets.heroes))
     styles = []
-    versus = (
-        skills.compare(whole, np.arange(whole.n), np.zeros(whole.n, np.int64), label)
-        if len(info["styles"]) > 1
-        else {}
-    )
+    versus = _versus(whole, label, len(info["styles"]))
     for i, s in enumerate(info["styles"]):
         g = whole.subset(label == i)
         eff, post = info["all"][i], posts[i]
         row = {**s, "games": g.n, "signature": [int(ix.ids[k]) for k in s["signature"]]}
         row["accounts"] = len(np.unique(g.account))
-        row["versus"] = versus.get(i)
+        row["versus"] = versus[i]
         if g.n < MIN_STYLE_GAMES:
             row["confidence"] = "not enough data"
             styles.append(row)
@@ -282,28 +321,68 @@ def _build_pass(args) -> dict:
     }
 
 
-def _posteriors(results: list[dict], key: str):
-    """Shrink all hero-style estimates together, separately for each phase."""
-    groups = [(r["hero"], i) for r in results for i in range(len(r[key]))]
-    fits = []
+def _posteriors(results: list[dict], key: str, inflate: float):
+    """Settle and shrink all hero-style estimates together, for each phase."""
+    owner = [r["hero"] for r in results for _ in r[key]]
+    fits, spread = [], []
     for phase in (0, 1):
-        est = np.stack([r[key][i][phase].est for r in results for i in range(len(r[key]))])
-        se = np.stack([r[key][i][phase].se for r in results for i in range(len(r[key]))])
-        fits.append(shrink(est, se))
+        rows = [e[phase] for r in results for e in r[key]]
+        select = selection_sd(
+            np.concatenate([e.gap for e in rows]), np.concatenate([e.gap_var for e in rows])
+        )
+        pairs = [e.settled(select) for e in rows]
+        fit = shrink(np.stack([p[0] for p in pairs]), inflate * np.stack([p[1] for p in pairs]))
+        fits.append(fit)
+        spread.append(
+            {"selection": select, "tau": float(fit["tau"]), "tau_item": float(fit["tau_item"])}
+        )
     out: dict[int, list] = {}
-    for row, (hid, _) in enumerate(groups):
+    for row, hid in enumerate(owner):
         out.setdefault(hid, []).append([{"mean": f["mean"][row], "sd": f["sd"][row]} for f in fits])
-    spread = [{"tau": float(f["tau"]), "tau_item": float(f["tau_item"])} for f in fits]
     return out, spread
 
 
-def _pool(rows: list[tuple[float, float]]) -> dict | None:
-    ok = [(e, s) for e, s in rows if np.isfinite(e) and s and s > 0]
-    if not ok:
+def _settle_family(rows: list[dict]) -> dict | None:
+    """Turn raw contrasts of one kind (openings, imbues, ...) into final numbers.
+
+    Same idea as for items: discount player quality, then shrink toward zero by
+    how much real spread this kind of choice shows over all heroes.
+    """
+    rows = [r for r in rows if r and "contrast" in r]
+    if not rows:
         return None
-    e, s = map(np.array, zip(*ok, strict=True))
-    w = 1 / s**2
-    return {"est": float((w * e).sum() / w.sum()), "se": float(w.sum() ** -0.5), "n": len(ok)}
+    c = {k: np.array([r["contrast"][k] for r in rows], float) for k in rows[0]["contrast"]}
+    select = selection_sd(c["gap"], c["gap_var"])
+    est, se = settle(c["within"], c["within_se"], c["gap"], c["gap_var"], c["cov"], select)
+    ok = np.isfinite(est) & (se > 0)
+    tau2 = max(1e-3, selection_sd(est[ok], se[ok] ** 2) ** 2) if ok.any() else 0.0
+    for i, r in enumerate(rows):
+        del r["contrast"]
+        if not ok[i]:
+            continue
+        keep = tau2 / (tau2 + se[i] ** 2)
+        mean, sd = keep * est[i], np.sqrt(keep) * se[i]
+        r["effect"] = {
+            "mean": _num(mean), "sd": _num(sd), "verdict": _verdict(mean, sd, r["n"], r["share"]),
+            "plain": _num(c["plain"][i]), "within": _num(c["within"][i]),
+            "within_se": _num(c["within_se"][i]),
+        }  # fmt: skip
+    return {"selection": select, "tau": float(np.sqrt(tau2)), "n": len(rows)}
+
+
+def _pool(rows: list[dict | None]) -> dict | None:
+    """Precision-weighted average of one contrast over all hero styles."""
+    rows = [r for r in rows if r and np.isfinite(r["within"]) and r["within_se"] > 0]
+    if not rows:
+        return None
+    out = {"n": len(rows)}
+    if "typical" in rows[0]:
+        out["typical"] = float(np.mean([r["typical"] for r in rows]))
+    for part in ("plain", "within"):
+        e = np.array([r[part] for r in rows])
+        w = 1 / np.array([r[f"{part}_se"] for r in rows]) ** 2
+        out[part], out[f"{part}_se"] = float((w * e).sum() / w.sum()), float(w.sum() ** -0.5)
+    return out
 
 
 def _weighted_corr(a, b, w) -> float:
@@ -334,37 +413,52 @@ def _api_agreement(client, results, index, since: int, until: int) -> dict | Non
     a, b, w = [], [], []
     for r in rows:
         e, k = whole.get(r["bucket"]), index.pos.get(r["item_id"])
-        if e is not None and k is not None and np.isfinite(e.est[k]) and e.buys[k] >= 500:
-            a.append(e.est[k])
+        if e is not None and k is not None and np.isfinite(e.plain[k]) and e.buys[k] >= 500:
+            a.append(e.plain[k])
             b.append(r["wpa"])
             w.append(e.buys[k])
     return {"pairs": len(a), "correlation": _weighted_corr(a, b, w)} if len(a) > 20 else None
 
 
+def _placebo_z(results) -> np.ndarray:
+    z = np.concatenate([r["placebo"].within / r["placebo"].within_se for r in results])
+    return z[np.isfinite(z)]
+
+
 def _checks(results, validated, spread, facts, agreement) -> dict:
-    z = np.concatenate([r["placebo"].est / r["placebo"].se for r in results])
-    z = z[np.isfinite(z)]
-    h1 = np.concatenate([r["halves"][0].est for r in results])
-    h2 = np.concatenate([r["halves"][1].est for r in results])
+    z = _placebo_z(results)
+    h1 = np.concatenate([r["halves"][0].plain for r in results])
+    h2 = np.concatenate([r["halves"][1].plain for r in results])
     n = np.concatenate([r["whole"].buys for r in results]).astype(float)
     ok = np.isfinite(h1) & np.isfinite(h2) & (n >= 1000)
     whole = [r["whole"] for r in results]
     raw = np.concatenate([e.raw for e in whole])
     before = np.concatenate([e.before for e in whole])
-    est = np.concatenate([e.est for e in whole])
-    seen = np.isfinite(raw) & np.isfinite(est) & (n >= 1000)
+    plain = np.concatenate([e.plain for e in whole])
+    within = np.concatenate([e.within for e in whole])
+    seen = np.isfinite(raw) & np.isfinite(within) & (n >= 1000)
     held = {}
     for i, mark in enumerate(LANDMARKS):
         held[str(mark)] = {
-            name: _pool([s[name][i] for v in validated for s in v["styles"]])
-            for name in ("ours", "popular")
+            name: _pool([v[name][i] for v in validated])
+            for name in ("ours", "popular", "ours beyond popular")
         }
+        held[str(mark)]["inside a style"] = _pool([s[i] for v in validated for s in v["inside"]])
+    picks = [v["pick"] for v in validated if v["pick"] and "contrast" in v["pick"]]
+    held["recommended style"] = {
+        "all": _pool([p["contrast"] for p in picks]),
+        "not the most played": _pool([p["contrast"] for p in picks if p["changed"]]),
+    }
     return {
         "placebo_z_sd": float(z.std()),
         "placebo_share_beyond_1.96": float((np.abs(z) > 1.96).mean()),
         "split_half_correlation": _weighted_corr(h1[ok], h2[ok], n[ok]),
         "raw_vs_before_correlation": _weighted_corr(raw[seen], before[seen], n[seen]),
         "raw_spread": float(np.sqrt(np.cov(raw[seen], aweights=n[seen]))),
+        "plain_vs_within_correlation": _weighted_corr(plain[seen], within[seen], n[seen]),
+        "plain_vs_within_slope": float(
+            np.polyfit(plain[seen], within[seen], 1, w=np.sqrt(n[seen]))[0]
+        ),
         "effect_spread": spread,
         "held_out": held,
         "api_wpa": agreement,
@@ -377,25 +471,49 @@ def run(work: Path, assets: Assets, facts: dict, client, out: Path) -> dict:
     # Biggest heroes first, so that no worker is left with a large one at the end.
     heroes = sorted(assets.heroes, key=lambda h: -(work / f"{h}.npz").stat().st_size)
     t0 = time.time()
-    with ProcessPoolExecutor(WORKERS, initializer=_init, initargs=(work, assets)) as pool:
+    # One math thread per worker: more would only fight over the same cores.
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    fresh = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(WORKERS, fresh, _init, (work, assets)) as pool:
         results = list(pool.map(_effects_pass, heroes))
         log.info("effects done, %.0fs", time.time() - t0)
-        posts, spread = _posteriors(results, "all")
-        train_posts, _ = _posteriors(results, "train")
+        # Shuffled labels should give z-scores with spread 1. If they spread more,
+        # our errors are too small, so widen them by that much.
+        inflate = max(1.0, float(_placebo_z(results).std()))
+        posts, spread = _posteriors(results, "all", inflate)
+        train_posts, _ = _posteriors(results, "train", inflate)
+        _settle_family([row for r in results for row in r["style_train"]])
         builds = pool.map(_build_pass, [(r["hero"], r, posts[r["hero"]]) for r in results])
         validated = pool.map(
             _validate_pass,
             [
-                (r["hero"], [np.stack([p["mean"] for p in s]) for s in train_posts[r["hero"]]])
+                (
+                    r["hero"],
+                    [np.stack([p["mean"] for p in s]) for s in train_posts[r["hero"]]],
+                    _best_style(r["style_train"]),
+                )
                 for r in results
             ],
         )
         builds, validated = list(builds), list(validated)
+    styles = [s for b in builds for s in b["styles"]]
+    families = {
+        "styles": _settle_family([s["versus"] for s in styles]),
+        "openings": _settle_family([o for s in styles for o in s.get("openings", [])]),
+        "maxed_first": _settle_family(
+            [m for s in styles if "abilities" in s for m in s["abilities"]["maxed_first"]]
+        ),
+        "imbues": _settle_family(
+            [r for s in styles for rows in s.get("imbues", {}).values() for r in rows]
+        ),
+    }
     log.info("builds done, %.0fs", time.time() - t0)
     agreement = _api_agreement(client, results, index, facts["first_match"], facts["last_match"])
     checks = _checks(results, validated, spread, facts, agreement)
+    checks["families"], checks["error_inflation"] = families, inflate
     out.mkdir(parents=True, exist_ok=True)
     for b in builds:
+        b["recommended"] = _best_style([s["versus"] for s in b["styles"]])
         (out / f"{b['id']}.json").write_text(json.dumps(b))
     summary = {"facts": facts, "checks": checks, "built_at": int(time.time())}
     (out / "summary.json").write_text(json.dumps(summary, indent=1))

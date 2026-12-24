@@ -16,12 +16,14 @@ import numpy as np
 
 from .economy import BASE_SLOTS, MAX_ACTIVES, Step, StepResult, walk
 from .hero import HeroGames
-from .model import GRID
+from .model import GRID, NEVER
 
 LOOKAHEAD = 4  # how many later purchases count as "next"
 DISCOUNT = 0.6  # each later purchase counts this much less
 CLOSE = 0.4  # an alternative must be at least this common to be considered
 EFFECT_WEIGHT = 0.25  # one point of win rate is worth a 28% lead in adoption
+MAINSTREAM = 0.5  # how strongly the whole style's habits hold back rare side paths
+CATCH_UP = 1.0  # pull toward items most of the style already holds at this spend
 MAX_STEPS = 34
 
 
@@ -38,9 +40,12 @@ class PathStep:
 
 
 class PathBuilder:
-    def __init__(self, g: HeroGames, theta: np.ndarray, effect_weight=EFFECT_WEIGHT):
+    def __init__(
+        self, g: HeroGames, theta: np.ndarray, effect_weight=EFFECT_WEIGHT, mainstream=MAINSTREAM
+    ):
         """theta: (2, items) posterior mean effect in lane and later."""
         self.g, self.theta, self.weight = g, theta, effect_weight
+        self.mainstream = mainstream
         self.ix = g.index
         self.key = g.b_player.astype(np.int64) * 1_000_000 + g.b_spent
         self.first = np.searchsorted(g.b_player, np.arange(g.n))
@@ -49,6 +54,7 @@ class PathBuilder:
         ok = np.isfinite(self.curve)
         self.curve_t = np.concatenate([[0], GRID[ok]])
         self.curve_nw = np.maximum.accumulate(np.concatenate([[600], self.curve[ok]]))
+        self.has = g.bought_at < NEVER
         end = g.nw.max(1)
         self.final_median = float(np.median(end))
         self.cap = float(np.quantile(end, 0.8))
@@ -79,13 +85,14 @@ class PathBuilder:
         both = theirs @ (cost * held)
         union = theirs @ cost + (cost * held).sum() - both
         sim = np.where(union > 0, both / np.maximum(union, 1), 1.0)
+        usual = theirs.mean(0) if len(players) else np.zeros(len(self.ix))
         keep = max(400, len(players) // 20)
         if len(players) > keep:
             cut = np.partition(sim, -keep)[-keep]
             sel = sim >= cut
             players, e, now, theirs, sim = players[sel], e[sel], now[sel], theirs[sel], sim[sel]
         weight = np.exp(8 * (sim - sim.max()))
-        return players, e, now[:, 0], theirs, sim, weight
+        return players, e, now[:, 0], theirs, sim, weight, usual
 
     def _sale(self, held, buying, players, e, now, theirs, weight) -> int:
         """Which held item similar players give up around now."""
@@ -109,7 +116,7 @@ class PathBuilder:
         spent, refunds, slots = 0, 0.0, BASE_SLOTS
         steps: list[PathStep] = []
         while spent < self.cap and len(steps) < MAX_STEPS:
-            players, e, now, theirs, sim, weight = self._neighbours(held, spent)
+            players, e, now, theirs, sim, weight, usual = self._neighbours(held, spent)
             if len(players) < 100:
                 break
             score = np.zeros(len(ix))
@@ -119,7 +126,9 @@ class PathBuilder:
                 ok = nxt <= self.last[players]
                 np.add.at(score, g.b_item[nxt[ok]], weight[ok] * DISCOUNT**r)
                 np.add.at(soon, g.b_item[nxt[ok]], weight[ok])
-            score /= weight.sum()
+            # Players who lack a staple as we do are mostly those who never buy it,
+            # so what everybody else already has must count too.
+            score = score / weight.sum() + CATCH_UP * usual
             soon /= weight.sum()
             blocked = used | held | ix.contains[held | used].any(0)
             actives = held & ix.active
@@ -127,6 +136,10 @@ class PathBuilder:
                 if (actives & ~ix.contains[k]).sum() >= MAX_ACTIVES:
                     blocked[k] = True
             score[blocked] = 0
+            # Similar players are few late on, so also ask how many of all players
+            # of this style who got this far ever own the item.
+            reached = g.b_spent[self.last] >= spent
+            score *= (self.has[reached].mean(0)) ** self.mainstream
             if score.max() <= 0:
                 break
             t = self.time_at(max(spent - refunds, 600))

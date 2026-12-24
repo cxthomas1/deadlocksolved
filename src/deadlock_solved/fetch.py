@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from pathlib import Path
@@ -135,8 +136,22 @@ def _event_share(matches: list[dict], event_items: frozenset[int]) -> float:
     return hit / len(matches) if matches else 0.0
 
 
-def band_dir(min_badge: int, max_badge: int | None) -> Path:
-    return config.DATA / "matches" / f"badge{min_badge}-{max_badge or 116}"
+def band_dir(min_badge: int, max_badge: int | None = None, hero_ids=None) -> Path:
+    heroes = "-h" + "-".join(map(str, sorted(hero_ids))) if hero_ids else ""
+    return config.DATA / "matches" / f"badge{min_badge}-{max_badge or 116}{heroes}"
+
+
+def window_files(folder: Path, since: int, until: int) -> list[Path]:
+    """Finished windows inside [since, until), oldest first."""
+    files = sorted(folder.glob("*.parquet"), key=lambda f: int(f.stem))
+    return [f for f in files if since <= int(f.stem) < until]
+
+
+def hero_games(files: list[Path]) -> dict[int, int]:
+    counts: Counter[int] = Counter()
+    for f in files:
+        counts.update(pq.read_table(f, columns=["hero_id"])["hero_id"].to_pylist())
+    return dict(counts)
 
 
 def fetch_band(
@@ -150,7 +165,7 @@ def fetch_band(
     hero_ids=None,
 ) -> dict:
     """Fetch all windows in [since, until). Returns a small summary."""
-    folder = band_dir(min_badge, max_badge)
+    folder = band_dir(min_badge, max_badge, hero_ids)
     folder.mkdir(parents=True, exist_ok=True)
     until = min(until, int(time.time()) - SETTLE)
     first = -(-since // WINDOW) * WINDOW  # start after the patch went live
@@ -160,7 +175,7 @@ def fetch_band(
         for w in windows
         if not (folder / f"{w}.parquet").exists() and not (folder / f"{w}.skipped").exists()
     ]
-    log.info("badge %s+: %d windows, %d to fetch", min_badge, len(windows), len(todo))
+    log.info("%s: %d windows, %d to fetch", folder.name, len(windows), len(todo))
 
     def work(w: int) -> tuple[int, int, str]:
         if w >= probe_after:

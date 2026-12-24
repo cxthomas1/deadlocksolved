@@ -29,6 +29,7 @@ class Item:
     components: tuple[int, ...] = ()
     active: bool = False
     imbue: bool = False
+    melee: bool = False  # its effect is about melee hits
 
 
 @dataclass(frozen=True)
