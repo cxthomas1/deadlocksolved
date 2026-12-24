@@ -35,7 +35,7 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--ink);outline-offset
 .hero{display:grid;grid-template-columns:58px minmax(0,1fr);gap:0 12px;padding:10px;background:var(--panel);border-radius:8px;text-decoration:none;align-content:start}
 .hero:hover{background:#214650}.hero h3{align-self:end}.hero .face{grid-row:span 2}
 .face{width:58px;height:58px;border-radius:6px;display:grid;place-items:center;overflow:hidden;font:26px/1 Federo,serif;background:var(--c,#31565e);color:#fff;position:relative}
-.face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--c,#31565e)}
+.face .i-face{width:100%;height:100%}
 /* hero page */
 .head{display:flex;gap:18px;align-items:center;margin-bottom:20px}.head .face{width:92px;height:92px;font-size:44px;flex:none}
 .styles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
@@ -49,7 +49,7 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--ink);outline-offset
 .tile{background:var(--panel);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;border-top:5px solid var(--s)}
 .tile .n{display:grid;grid-template-columns:40px minmax(0,1fr);gap:9px;align-items:center;padding:9px 10px 6px;font-weight:700;line-height:1.15;min-height:58px}
 .pic{width:40px;height:40px;border-radius:5px;background:color-mix(in srgb,var(--s) 26%,var(--deep));color:var(--s);display:grid;place-items:center;font:18px/1 Federo,serif;position:relative;overflow:hidden}
-.pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:color-mix(in srgb,var(--s) 26%,var(--deep))}
+.pic .i-item{width:100%;height:100%}
 .tile p{margin:0;padding:0 10px;font-size:15px;line-height:1.3;color:var(--dim)}.tile p:last-child{padding-bottom:9px}
 .tile b{color:var(--ink)}.tile .sell{background:var(--bad);color:#2c0b06;padding:5px 10px 6px;margin-top:auto;font-weight:700}
 .weapon{--s:var(--weapon)}.vitality{--s:var(--vitality)}.spirit{--s:var(--spirit)}
@@ -60,7 +60,7 @@ table{border-collapse:collapse;width:100%;font-size:16px}th{text-align:left;font
 td{padding:8px 14px 8px 0;border-top:1px solid var(--line);vertical-align:top}td:last-child,th:last-child{padding-right:0}
 .num{text-align:right;white-space:nowrap}
 .ap{display:grid;grid-template-columns:minmax(110px,170px) repeat(16,minmax(16px,1fr));gap:3px;margin-top:10px;align-items:center}
-.ap b{font-size:16px;line-height:1.1;padding-right:8px}.ap span{height:30px;background:var(--panel);border-radius:4px;display:grid;place-items:center;font-size:15px}
+.ap b{font-size:16px;line-height:1.1;padding-right:8px;display:flex;gap:8px;align-items:center}.ap b .i-spell{width:28px;height:28px;flex:none}.ap span{height:30px;background:var(--panel);border-radius:4px;display:grid;place-items:center;font-size:15px}
 .ap .on{background:var(--spirit);color:#1d0f33;font-weight:800}.ap .un{background:var(--ink);color:#10262b;font-weight:800}.ap .h{background:none;color:var(--dim);height:20px;font-size:13px}
 .ci{display:inline-grid;grid-template-columns:104px auto;gap:10px;align-items:center;white-space:nowrap}
 .bar{position:relative;height:18px;width:104px;display:inline-block}.bar::before{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px solid var(--dim)}
@@ -74,6 +74,7 @@ td{padding:8px 14px 8px 0;border-top:1px solid var(--line);vertical-align:top}td
 @media(max-width:700px){#find{width:100%;order:3}.gap{grid-template-columns:minmax(0,1fr) auto}.gap .ci{grid-column:1/-1}.path{grid-template-columns:repeat(2,minmax(0,1fr))}
 .ap{grid-template-columns:repeat(16,minmax(0,1fr))}.ap b{grid-column:1/-1;margin-top:6px}.ap .corner{display:none}
 .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0 3px 8.4em}.stack td::before{content:attr(data-l);float:left;width:8em;margin-left:-8.4em;color:var(--dim)}.stack td:empty{display:none}.stack .num{text-align:left;white-space:normal}.stack td:first-child{padding-left:0;font-size:18px}.stack td:first-child::before{display:none}}
+/*ICONS*/
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 </style>
 </head>
@@ -97,8 +98,9 @@ const sg=(x,d=1)=>{const r=Number(x).toFixed(d);return(r==0?(0).toFixed(d):x>0?'
 const day=t=>new Date(t*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
 const item=i=>D.items[i],abil=i=>D.abilities[i]||{n:'?'};
 const it=i=>`<span class="it ${item(i).s}">${esc(item(i).n)}</span>`,list=(a,f=it)=>a.map(f).join(', ');
-const pic=(u,t,c)=>`<span class="${c}">${esc(t[0])}${u?`<img src="${esc(u)}" alt="" loading="lazy" onerror="this.remove()">`:''}</span>`;
-const face=h=>`<span class="face" style="--c:${esc(h.color)}">${esc(h.name[0])}${h.img?`<img src="${esc(h.img)}" alt="" loading="lazy" onerror="this.remove()">`:''}</span>`;
+const icon=(k,x,t)=>x.at?`<span class="i-${k}" aria-hidden="true" style="background-position:${x.at}"></span>`:`<span aria-hidden="true">${esc(t[0])}</span>`;
+const pic=i=>`<span class="pic">${icon('item',item(i),item(i).n)}</span>`;
+const face=h=>`<span class="face" style="--c:${esc(h.color)}">${icon('face',h,h.name)}</span>`;
 const V={'clearly helps':['g','▲ clearly helps'],'leans good':['g','△ leans good'],'too close to call':['z','= too close to call'],'leans worse':['b','▽ leans worse'],'clearly worse':['b','▼ clearly worse'],'standard pick':['z','● nearly everyone buys it'],'not enough data':['z','? not enough data']};
 const verdict=(e,t)=>e?`<span class="v ${V[e.verdict][0]}">${t||V[e.verdict][1]}</span>`:`<span class="v z">? not enough data</span>`;
 const range=e=>`${sg(e.mean-1.96*e.sd)} to ${sg(e.mean+1.96*e.sd)}`;
@@ -107,13 +109,13 @@ const ci=(e,m=6,wide='')=>{if(!e)return'';const c=V[e.verdict][0],p=x=>wide?100*
 const gapText=s=>s.versus&&s.versus.effect?`${sg(s.versus.effect.mean)} points against this hero’s other builds`:'';
 const span=`${day(F.first_match)} to ${day(F.last_match)}`;
 const H=D.heroes,by=Object.fromEntries(H.map(h=>[slug(h.name),h]));
-const thin=h=>h.emissary?' <span class="tag warn">includes Emissary games</span>':'';
+const thin=h=>h.emissary?` <span class="tag warn" style="font-family:'Alegreya Sans',sans-serif;line-height:1.5">${n0(h.games-h.oracle_games)} games from Emissary</span>`:'';
 
 function home(){
  const g=H.filter(h=>h.recommended).map(h=>({h,b:h.styles[h.recommended],p:h.styles[0]})).sort((a,b)=>b.b.over_popular.effect.mean-a.b.over_popular.effect.mean);
- $('view').innerHTML=`<section class="band deep"><h1>${g.length?`On ${g.length} heroes, most Oracle players run the weaker build`:`Builds for all ${H.length} heroes`}</h1>
- <p style="margin:14px 0 0">Item builds for ${H.length} Deadlock heroes from ${n0(F.matches)} ranked matches at Oracle 1 and above, ${span}, all since the last balance patch. ${g.length?'Below: heroes whose best build is not the most played one, and by how much it wins more once soul lead, time, rank and who plays it are accounted for.':''}</p>
- ${g.length?`<div class="gaps">${g.map(({h,b,p})=>`<a class="gap" href="#${slug(h.name)}"><b>${esc(h.name)}</b><span><b>${esc(b.name)}</b> <span class="dim">played by ${pc(b.share)}; most play ${esc(p.name)} (${pc(p.share)})</span></span>${ci(b.over_popular.effect,6,'wide')}</a>`).join('')}</div><p class="dim small" style="margin-top:10px">Points of win rate over the most played build, with the 95% range. The line on the left is zero.</p>`:''}</section>
+ $('view').innerHTML=`<section class="band deep"><h1>${g.length?`On ${g.length} heroes, the most played build is not the best one`:`Builds for all ${H.length} heroes`}</h1>
+ <p style="margin:14px 0 0">Item builds for ${H.length} Deadlock heroes from ${n0(F.matches)} ranked matches at Oracle 1 and above, ${span}, all since the last balance patch. ${g.length?'These are the heroes where a less common build wins clearly more often, after accounting for rank, drafts and who plays it.':''}</p>
+ ${g.length?`<div class="gaps">${g.map(({h,b,p})=>`<a class="gap" href="#${slug(h.name)}"><b>${esc(h.name)}</b><span><b>${esc(b.name)}</b> <span class="dim">played by ${pc(b.share)}, more often: ${esc(p.name)} (${pc(p.share)})</span></span>${ci(b.over_popular.effect,6,'wide')}</a>`).join('')}</div><p class="dim small" style="margin-top:10px">Points of win rate over the most played build, with the 95% range. The line on the left is zero.</p>`:''}</section>
  <section class="band"><h2>All heroes</h2><div class="tools"><label for="sort">Sort by</label><select id="sort"><option value="name">Name</option><option value="games">Most played</option><option value="styles">Number of builds</option></select></div><div class="heroes" id="grid"></div></section>`;
  const draw=()=>{const k=$('sort').value;$('grid').innerHTML=[...H].sort((a,b)=>k=='name'?a.name.localeCompare(b.name):k=='games'?b.games-a.games:b.styles.length-a.styles.length||a.name.localeCompare(b.name)).map(h=>`<a class="hero" href="#${slug(h.name)}">${face(h)}<h3>${esc(h.name)}</h3><span class="dim small">${h.styles.map(s=>esc(s.name)).join('<br>')}</span></a>`).join('')};
  $('sort').onchange=draw;draw();
@@ -121,7 +123,7 @@ function home(){
 
 const STAGE=[['Lane','until about 10:00',0],['Mid game','10:00 to 20:00',600],['Late game','20:00 to the typical end',1200],['If the game runs long','past the souls a typical player ends with',9e9]];
 function stages(s){const out=[[],[],[],[]];s.path.forEach((p,i)=>{const k=p.time==null||p.total>s.typical_end?3:p.time<600?0:p.time<1200?1:2;out[Math.max(k,i&&out.findLastIndex(a=>a.length))].push(p)});return out}
-const tile=p=>`<li class="tile ${item(p.item).s}"><div class="n">${pic(item(p.item).img,item(p.item).n,'pic')}<span>${esc(item(p.item).n)}</span></div>
+const tile=p=>`<li class="tile ${item(p.item).s}"><div class="n">${pic(p.item)}<span>${esc(item(p.item).n)}</span></div>
  <p><b>${n0(p.price)}</b> souls, ${p.time==null?'long games only':'by '+clock(p.time)}</p>${p.from.length?`<p>built from ${p.from.map(i=>esc(item(i).n)).join(' and ')}</p>`:''}${p.imbue?`<p>imbue <b>${esc(abil(p.imbue).n)}</b></p>`:''}${p.sell.length?`<p class="sell">Sell ${p.sell.map(i=>esc(item(i).n)).join(', ')} first</p>`:'<p></p>'}</li>`;
 
 function abilities(h,s){
@@ -129,7 +131,7 @@ function abilities(h,s){
  const maxed=st.filter(x=>x.level==3).map(x=>abil(x.ability).n);
  const mf=s.abilities.maxed_first.filter(m=>m.share>=.05);
  return`<h2>Ability order</h2><p>Finish <b>${maxed.map(esc).join('</b>, then <b>')}</b>.</p>
- <div class="ap"><span class="h corner"></span>${st.map((x,i)=>`<span class="h">${i+1}</span>`).join('')}${ids.map(a=>`<b>${esc(abil(a).n)}</b>`+st.map(x=>x.ability==a?`<span class="${x.level?'on':'un'}" title="${x.level?'Upgrade '+x.level+', '+x.cost+' ability points':'Unlock'} around ${clock(x.time)}; ${pc(x.share)} of ${n0(x.n)} players with these levels do this">${x.level?x.cost:'●'}</span>`:'<span></span>').join('')).join('')}</div>
+ <div class="ap"><span class="h corner"></span>${st.map((x,i)=>`<span class="h">${i+1}</span>`).join('')}${ids.map(a=>`<b>${abil(a).at?icon('spell',abil(a)):''}${esc(abil(a).n)}</b>`+st.map(x=>x.ability==a?`<span class="${x.level?'on':'un'}" title="${x.level?'Upgrade '+x.level+', '+x.cost+' ability points':'Unlock'} around ${clock(x.time)}; ${pc(x.share)} of ${n0(x.n)} players with these levels do this">${x.level?x.cost:'●'}</span>`:'<span></span>').join('')).join('')}</div>
  <p class="dim small" style="margin-top:8px">● unlocks the ability; numbers are the ability points an upgrade costs. Each step is what most players with exactly these levels do next${Math.min(...st.map(x=>x.share))<.6?`; the least settled step is number ${st.indexOf(st.reduce((a,b)=>a.share<b.share?a:b))+1}, where only ${pc(Math.min(...st.map(x=>x.share)))} agree`:''}.</p>
  ${mf.length>1?`<table class="stack"><thead><tr><th>Finished first</th><th>Players</th><th>Win rate against the others</th></tr></thead><tbody>${mf.map(m=>`<tr><td><b>${esc(abil(m.ability).n)}</b></td><td>${pc(m.share)}</td><td>${m.effect?ci(m.effect):verdict()}</td></tr>`).join('')}</tbody></table>`:''}`}
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from . import icons
 from .assets import Assets
 
 TEMPLATE = Path(__file__).with_name("page.html")
@@ -31,55 +32,69 @@ def _with_imbues(style: dict, catalog) -> None:
 def page_data(assets: Assets, builds: Path) -> dict:
     summary = json.loads((builds / "summary.json").read_text())
     heroes = []
-    for hid in assets.heroes:
+    for hid, raw in assets.heroes.items():
         path = builds / f"{hid}.json"
         if not path.exists():
             continue
         hero = json.loads(path.read_text())
-        raw = assets.heroes[hid]
         for style in hero["styles"]:
             _with_imbues(style, assets.catalog)
             style.pop("curve", None)
-        images = raw.get("images") or {}
-        hero |= {
-            "img": images.get("icon_image_small_webp") or images.get("icon_image_small"),
-            "color": (raw.get("colors") or {}).get("style_hex", "#31565e"),
-            "abilities": list(assets.signature[hid]),
-        }
+        hero["color"] = (raw.get("colors") or {}).get("style_hex", "#31565e")
+        hero["abilities"] = list(assets.signature[hid])
         heroes.append(hero)
     heroes.sort(key=lambda h: h["name"])
-
-    def picture(raw, *keys):
-        return next((raw[k] for k in keys if raw.get(k)), None)
-
-    items = {
-        i: {
-            "n": it.name,
-            "s": it.slot,
-            "c": it.cost,
-            "img": picture(assets.items[i], "shop_image_webp", "image_webp", "image"),
-        }
-        for i, it in assets.catalog.items.items()
-    }
-    abilities = {
-        a: {"n": assets.abilities[a]["name"]} for sig in assets.signature.values() for a in sig
-    }
-    data = {
+    items = assets.catalog.items.items()
+    abilities = {a for sig in assets.signature.values() for a in sig}
+    return {
         "facts": summary["facts"],
         "checks": summary["checks"],
         "built_at": summary["built_at"],
-        "items": items,
-        "abilities": abilities,
+        "items": {i: {"n": it.name, "s": it.slot, "c": it.cost} for i, it in items},
+        "abilities": {a: {"n": assets.abilities[a]["name"]} for a in sorted(abilities)},
         "names": {h: raw["name"] for h, raw in assets.heroes.items()},
         "heroes": heroes,
     }
-    return _rounded(data)
+
+
+def _icons(client, assets: Assets, data: dict) -> str:
+    """Add each icon's place on its sheet to the data; return the sheets as CSS."""
+
+    def first(raw, *keys):
+        return next((raw[k] for k in keys if raw.get(k)), None)
+
+    shop = {i: first(assets.items[i], "shop_image_webp", "image_webp") for i in data["items"]}
+    faces = {
+        h["id"]: first(
+            assets.heroes[h["id"]].get("images") or {}, "icon_image_small_webp", "icon_image_small"
+        )
+        for h in data["heroes"]
+    }
+    spells = {a: first(assets.abilities[a], "image_webp", "image") for a in data["abilities"]}
+    css = []
+    sheets = ("item", shop, 80, data["items"]), ("spell", spells, 56, data["abilities"])
+    sheets += (("face", faces, 144, {h["id"]: h for h in data["heroes"]}),)
+    for name, urls, size, rows in sheets:
+        sheet = icons.sprite(client, urls, size)
+        if not sheet:
+            continue
+        for key, cell in sheet["at"].items():
+            x, y = cell % icons.COLUMNS, cell // icons.COLUMNS
+            across = 100 * x / (icons.COLUMNS - 1)
+            rows[key]["at"] = f"{across:.3f}% {100 * y / max(sheet['rows'] - 1, 1):.3f}%"
+        css.append(
+            f".i-{name}{{background-image:url({sheet['src']});"
+            f"background-size:{100 * icons.COLUMNS}% {100 * sheet['rows']}%}}"
+        )
+    return "\n".join(css)
 
 
 def render(client, assets: Assets, builds: Path, site: Path) -> Path:
-    data = json.dumps(page_data(assets, builds), separators=(",", ":"))
+    data = page_data(assets, builds)
+    css = _icons(client, assets, data)
     # "</" inside a script element could end it early.
-    page = TEMPLATE.read_text().replace("/*DATA*/", data.replace("</", "<\\/"))
+    text = json.dumps(_rounded(data), separators=(",", ":")).replace("</", "<\\/")
+    page = TEMPLATE.read_text().replace("/*ICONS*/", css).replace("/*DATA*/", text)
     site.mkdir(parents=True, exist_ok=True)
     out = site / "index.html"
     tmp = out.with_suffix(".tmp")

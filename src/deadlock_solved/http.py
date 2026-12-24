@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import random
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -117,3 +118,16 @@ class Client:
             json.dump({"url": self.full_url(url, params), "body": body}, fh)
         tmp.replace(path)
         return body
+
+    def get_bytes(self, url: str) -> bytes:
+        """GET a file that never changes, through the disk cache."""
+        path = self.cache_path(url).with_suffix("").with_suffix(".bin")
+        if not path.exists():
+            resp = self._request(url, 1)
+            if resp.status_code != 200:
+                raise ApiError(resp.status_code, url, resp.text)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(f".tmp{os.getpid()}-{threading.get_ident()}")
+            tmp.write_bytes(resp.content)
+            tmp.replace(path)
+        return path.read_bytes()
