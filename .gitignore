@@ -1,0 +1,17 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# downloaded data, caches and intermediate results (rebuildable)
+/data/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/

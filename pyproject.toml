@@ -1,0 +1,25 @@
+[project]
+name = "deadlock-solved"
+version = "0.1.0"
+description = "Best-supported builds for every Deadlock hero, from deadlock-api.com match data"
+requires-python = ">=3.11"
+dependencies = ["numpy>=2", "pyarrow>=18", "requests>=2.32"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[project.scripts]
+deadlock-solved = "deadlock_solved.cli:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
