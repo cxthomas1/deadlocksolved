@@ -2,10 +2,10 @@
 
 import numpy as np
 import pytest
+from world import GUN, INDEX, SPIRIT, games
 
 from deadlock_solved import skills, styles
 from deadlock_solved.path import PathBuilder
-from world import GUN, INDEX, SPIRIT, games
 
 rng = np.random.default_rng(0)
 

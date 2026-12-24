@@ -19,7 +19,7 @@ from .hero import HeroGames, ItemIndex
 from .http import ApiError
 from .model import NEVER
 from .path import PathBuilder, pair_support
-from .styles import find_styles
+from .styles import early_build, find_styles
 
 log = logging.getLogger(__name__)
 WORKERS = 4
@@ -75,19 +75,28 @@ def _effects_pass(hid: int) -> dict:
 
 
 def _versus(g: HeroGames, label, count: int) -> list[dict | None]:
-    """Each style against the hero's other styles, one contrast per style."""
+    """Each style against the hero's other styles, one contrast per style.
+
+    Games that ended before the souls that define a style (1-3%) are left out:
+    their style would be a guess, and that guess depends on how badly it went.
+    """
     if count < 2:
         return [None]
-    rows = skills.compare(g, np.arange(g.n), np.zeros(g.n, np.int64), label)
+    p = np.flatnonzero(early_build(g)[1])
+    rows = skills.compare(g, p, np.zeros(len(p), np.int64), label[p])
     return [rows.get(i) for i in range(count)]
 
 
-def _over_popular(g: HeroGames, label, count: int) -> list[dict | None]:
-    """Each other style directly against the most played one (style 0)."""
+def _over_popular(g: HeroGames, label, count: int, t: int = 0) -> list[dict | None]:
+    """Each other style directly against the most played one (style 0).
+
+    With t > 0 the match state at that second is held fixed as well.
+    """
     out: list[dict | None] = [None]
+    reached = early_build(g)[1]
     for i in range(1, count):
-        p = np.flatnonzero((label == 0) | (label == i))
-        out.append(skills.compare(g, p, np.zeros(len(p), np.int64), label[p]).get(i))
+        p = np.flatnonzero(((label == 0) | (label == i)) & reached)
+        out.append(skills.compare(g, p, np.full(len(p), t, np.int64), label[p]).get(i))
     return out
 
 
@@ -225,12 +234,14 @@ def _build_pass(args) -> dict:
     styles = []
     versus = _versus(whole, label, len(info["styles"]))
     over_popular = _over_popular(whole, label, len(info["styles"]))
+    at_10 = _over_popular(whole, label, len(info["styles"]), 600)
     for i, s in enumerate(info["styles"]):
         g = whole.subset(label == i)
         eff, post = info["all"][i], posts[i]
         row = {**s, "games": g.n, "signature": [int(ix.ids[k]) for k in s["signature"]]}
         row["accounts"] = len(np.unique(g.account))
         row["versus"], row["over_popular"] = versus[i], over_popular[i]
+        row["over_popular_at_10"] = at_10[i]
         if g.n < MIN_STYLE_GAMES:
             row["confidence"] = "not enough data"
             styles.append(row)
@@ -435,6 +446,23 @@ def _placebo_z(results) -> np.ndarray:
     return z[np.isfinite(z)]
 
 
+def _same_at_10(styles) -> dict | None:
+    """Do style gaps survive holding the match state at 10:00 fixed?
+
+    If a style only looked good because winning players drift into it, they would not.
+    """
+    pairs = []
+    for s in styles:
+        start, later = s.get("over_popular"), s.pop("over_popular_at_10", None)
+        if start and later and "contrast" in start and "contrast" in later:
+            pairs.append((start["contrast"]["plain"], later["contrast"]["plain"]))
+    if len(pairs) < 5:
+        return None
+    a, b = np.array(pairs).T
+    r = float(np.corrcoef(a, b)[0, 1])
+    return {"n": len(a), "correlation": r, "mean_change": float(np.abs(a - b).mean())}
+
+
 def _checks(results, validated, spread, facts, agreement) -> dict:
     z = _placebo_z(results)
     h1 = np.concatenate([r["halves"][0].plain for r in results])
@@ -506,6 +534,7 @@ def run(work: Path, assets: Assets, facts: dict, client, out: Path) -> dict:
         )
         builds, validated = list(builds), list(validated)
     styles = [s for b in builds for s in b["styles"]]
+    at_10 = _same_at_10(styles)
     families = {
         "styles": _settle_family([s["versus"] for s in styles]),
         "styles_over_popular": _settle_family([s["over_popular"] for s in styles]),
@@ -521,6 +550,7 @@ def run(work: Path, assets: Assets, facts: dict, client, out: Path) -> dict:
     agreement = _api_agreement(client, results, index, facts["first_match"], facts["last_match"])
     checks = _checks(results, validated, spread, facts, agreement)
     checks["families"], checks["error_inflation"] = families, inflate
+    checks["styles_given_10_minutes"] = at_10
     out.mkdir(parents=True, exist_ok=True)
     for b in builds:
         b["recommended"] = _best_style([s["over_popular"] for s in b["styles"]])

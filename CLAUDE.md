@@ -30,11 +30,11 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # once
 .venv/bin/deadlock-solved fetch    # only pull new matches (resumes where it stopped)
 .venv/bin/deadlock-solved build    # only recompute builds from downloaded matches
 .venv/bin/deadlock-solved render   # only rebuild the page from data/builds/
-.venv/bin/python -m pytest -q      # tests
+.venv/bin/python -m pytest -q      # tests (made-up games with known answers, tests/world.py)
 .venv/bin/ruff check . && .venv/bin/ruff format .
 ```
 
-No key is needed. With `DEADLOCK_API_KEY` in `.env` the hourly budget is 8 times larger.
+A full run takes about 15 minutes the first time (8 of them downloading). No key is needed. With `DEADLOCK_API_KEY` in `.env` the hourly budget is 8 times larger.
 
 ## Architecture
 
@@ -49,13 +49,15 @@ No key is needed. With `DEADLOCK_API_KEY` in `.env` the hourly budget is 8 times
 | `assets.py` | heroes, items, components, imbue and active flags from the API |
 | `fetch.py` | two-hour windows -> one parquet file each in `data/matches/` |
 | `economy.py` | shop rules: component credit, refunds, slots, actives, affordability |
-| `model.py` | loads matches, win-probability model, state at every purchase |
-| `effects.py` | adjusted item effects, match-clustered errors, shrinkage, validity tests |
+| `model.py` | loads matches, win-probability model, state at every purchase -> `data/work/` |
+| `hero.py` | one hero's games: item index, prices paid, ownership times |
+| `effects.py` | adjusted item effects, same-player split, shrinkage |
 | `styles.py` | splits a hero into distinct styles |
-| `path.py` | builds one coherent, affordable purchase order per style |
-| `skills.py` | ability order, imbue targets, starting items, sales |
-| `build.py` | runs the analysis per hero -> `data/builds/*.json` |
-| `render.py` | `site/index.html`, one self-contained page |
+| `path.py` | grows one coherent, affordable purchase order per style |
+| `skills.py` | ability order, imbue targets, starting items, sales, enemy triggers |
+| `build.py` | runs all heroes in parallel, validates on held-out games -> `data/builds/*.json` |
+| `render.py`, `page.html` | `site/index.html`, one self-contained page |
+| `cli.py` | the commands above |
 
 Everything under `data/` can be rebuilt. Parallel workers and subagents must use
 `config.make_client()`, which gives them all the same rate limiter.
@@ -68,16 +70,21 @@ of win rate, so ranking by effect alone picks noise and drops items every strong
 1. **Win probability.** Logistic model of the match state (time, soul lead, item-value lead,
    objectives, both drafts, player ranks), cross-fitted by match. It never sees which items were
    bought.
-2. **Item effect.** A purchase is compared with other purchases of the same price by the same hero,
-   at about the same time and win probability, by players who did not already own the item. Errors
-   are clustered by player account, then hero estimates are shrunk toward the item's all-hero value.
-3. **Styles.** Players are grouped by what their first ~13k souls bought. A split is kept only if
-   it is stable, big enough and really buys different things.
-4. **Path.** At each step, look at real players of that style holding nearly the same items at the
-   same spend, and see what they bought next. The adjusted effect breaks close calls. Every step is
-   checked by `economy.py`.
-5. **Validity.** Placebo test, split-half agreement, agreement with the API's own item WPA, and a
-   held-out test of the final builds. Results are shown on the page, good or bad.
+2. **Item effect.** A purchase is compared with other purchases for the same souls (after component
+   credit) by the same hero, at about the same time and win probability, by players who did not
+   already own the item. Errors are clustered by player account.
+3. **Item or player?** Some builds are simply played by better players. Every comparison is split
+   into a same-player part and a between-player part. The two are weighed by how much they disagree
+   over all items (`selection_sd`, `settle`), then shrunk toward the item's all-hero value.
+4. **Styles.** Players are grouped by what their first 16k souls bought. A split is kept only if it
+   is stable, big enough and really buys different things. The most played style is shown first
+   unless another one clearly beats it.
+5. **Path.** At each step, look at real players of that style holding nearly the same items at the
+   same spend, and see what they bought next. The adjusted effect breaks close calls. A second pass
+   puts the chosen items in the order players buy them. Every step is checked by `economy.py`.
+6. **Validity.** Placebo test, split-half agreement, agreement with the API's own item WPA, and a
+   test on the last fifth of the window. Results are shown on the page, good or bad. What they say
+   so far: the choice of style is worth points of win rate, fine-tuning inside a style is not.
 
 Never rank by raw win rate: it mostly measures who was already ahead.
 
@@ -91,6 +98,9 @@ Never rank by raw win rate: it mostly measures who was already ahead.
 - **Unsorted arrays.** About a fifth of `items` arrays are not in time order.
 - **Soul snapshots are coarse** (every 3 minutes, then every 5). Do not use the API's
   `net_worth_at_buy`: early purchases get a later value.
+- **"No matches" is a 404.** The API answers an empty query with an error status.
+- **One game, many purchases.** They share one result, so never treat them as separate evidence:
+  cluster errors, and keep a player's other purchases out of the comparison group.
 - **Game length is an outcome.** Never filter or adjust by final duration or final net worth.
 
 ## Conventions

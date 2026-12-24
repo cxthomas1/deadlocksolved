@@ -120,7 +120,12 @@ def _query(client, start: int, end: int, min_badge: int, max_badge: int | None, 
         "limit": MAX_ROWS,
     }
     cost = max(5, 280 * (end - start) / WINDOW)
-    matches = client.fetch_json(URL, params, cost=cost)
+    try:
+        matches = client.fetch_json(URL, params, cost=cost)
+    except ApiError as exc:
+        if exc.status == 404 and "No matches found" in str(exc):
+            return []  # that is how the API says "none"
+        raise
     if len(matches) >= MAX_ROWS:  # truncated: split the window
         mid = (start + end) // 2
         return _query(client, start, mid, min_badge, max_badge, hero_ids) + _query(

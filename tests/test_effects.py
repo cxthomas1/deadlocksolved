@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
+from world import INDEX, games
 
 from deadlock_solved import effects
 from deadlock_solved.effects import contrast, selection_sd, settle, shrink
-from world import INDEX, games
 
 
 def _rows(rng, true=0.05, quality=0.10, accounts=4000, per=10):
