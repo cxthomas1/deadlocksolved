@@ -1,4 +1,4 @@
-"""Command line entry point: fetch, build, render, or all three."""
+"""Command line entry point: fetch, build, types, render, or all of them."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ log = logging.getLogger("deadlock_solved")
 RUN = config.DATA / "run.json"  # what the last fetch covered
 WORK = config.DATA / "work"
 BUILDS = config.DATA / "builds"
+TYPES = config.DATA / "types"  # the gun, vitality and spirit builds, kept apart from BUILDS
 
 
 def fetch_all(client) -> None:
@@ -68,19 +69,30 @@ def build_all(client) -> None:
     build.run(WORK, data, facts | {"run": run}, client, BUILDS)
 
 
+def types_all(client) -> None:
+    """Add a gun, a vitality and a spirit build for every hero. Leaves BUILDS as it is."""
+    from . import assets, bytype
+
+    if not (BUILDS / "summary.json").exists() or not (WORK / "effects.pkl").exists():
+        raise SystemExit("no builds yet: run `deadlock-solved build` first")
+    bytype.run(WORK, assets.load(client), BUILDS, TYPES)
+
+
 def render_all(client) -> None:
     from . import assets, render
 
     if not (BUILDS / "summary.json").exists():
         raise SystemExit("no builds yet: run `deadlock-solved build` first")
-    log.info("page written to %s", render.render(client, assets.load(client), BUILDS, config.SITE))
+    page = render.render(client, assets.load(client), BUILDS, config.SITE, TYPES)
+    log.info("page written to %s", page)
 
 
 COMMANDS = {
     "fetch": (fetch_all,),
     "build": (build_all,),
+    "types": (types_all,),
     "render": (render_all,),
-    "all": (fetch_all, build_all, render_all),
+    "all": (fetch_all, build_all, types_all, render_all),
 }
 
 
@@ -89,8 +101,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="deadlock-solved", description=__doc__)
     parser.add_argument("command", choices=list(COMMANDS))
     client = config.make_client()
-    for step in COMMANDS[parser.parse_args().command]:
-        step(client)
+    steps = COMMANDS[parser.parse_args().command]
+    failed = False
+    for step in steps:
+        try:
+            step(client)
+        except Exception:
+            # The builds people play must reach the page even if the extra ones fail.
+            if step is not types_all or step is steps[-1]:
+                raise
+            log.exception("no gun, vitality and spirit builds this time")
+            failed = True
+    if failed:
+        raise SystemExit("the page is ready, but without the gun, vitality and spirit builds")
 
 
 if __name__ == "__main__":

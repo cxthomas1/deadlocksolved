@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import json
+import logging
+import math
 from pathlib import Path
 
 from . import icons
 from .assets import Assets
 
+log = logging.getLogger(__name__)
 TEMPLATE = Path(__file__).with_name("page.html")
 
 
 def _rounded(x, digits=4):
     if isinstance(x, float):
-        return round(x, digits)
+        # Browsers cannot read NaN or Infinity, which very small samples can give.
+        return round(x, digits) if math.isfinite(x) else None
     if isinstance(x, dict):
         return {k: _rounded(v, digits) for k, v in x.items()}
     if isinstance(x, list):
@@ -29,8 +33,21 @@ def _with_imbues(style: dict, catalog) -> None:
             step["imbue"] = rows[0]["ability"]
 
 
-def page_data(assets: Assets, builds: Path) -> dict:
+def _types(types: Path | None, built_at: int) -> tuple[dict, dict]:
+    """The gun, vitality and spirit builds, if they were made from these very builds."""
+    file = types and types / "summary.json"
+    summary = json.loads(file.read_text()) if file and file.exists() else {}
+    if summary.get("made_from") != built_at:
+        if types:
+            log.warning("no gun, vitality and spirit builds: run `deadlock-solved types` first")
+        return {}, {}
+    files = types.glob("[0-9]*.json")
+    return summary, {int(f.stem): json.loads(f.read_text()) for f in files}
+
+
+def page_data(assets: Assets, builds: Path, types: Path | None = None) -> dict:
     summary = json.loads((builds / "summary.json").read_text())
+    type_facts, by_type = _types(types, summary["built_at"])
     heroes = []
     for hid, raw in assets.heroes.items():
         path = builds / f"{hid}.json"
@@ -42,6 +59,11 @@ def page_data(assets: Assets, builds: Path) -> dict:
             style.pop("curve", None)
         hero["color"] = (raw.get("colors") or {}).get("style_hex", "#31565e")
         hero["abilities"] = list(assets.signature[hid])
+        if by_type.get(hid):
+            hero["types"] = by_type[hid]
+            for row in hero["types"].values():
+                if "path" in row:
+                    _with_imbues(row, assets.catalog)
         heroes.append(hero)
     heroes.sort(key=lambda h: h["name"])
     items = assets.catalog.items.items()
@@ -54,7 +76,7 @@ def page_data(assets: Assets, builds: Path) -> dict:
         "abilities": {a: {"n": assets.abilities[a]["name"]} for a in sorted(abilities)},
         "names": {h: raw["name"] for h, raw in assets.heroes.items()},
         "heroes": heroes,
-    }
+    } | ({"types": type_facts} if type_facts else {})
 
 
 def _icons(client, assets: Assets, data: dict) -> str:
@@ -89,11 +111,11 @@ def _icons(client, assets: Assets, data: dict) -> str:
     return "\n".join(css)
 
 
-def render(client, assets: Assets, builds: Path, site: Path) -> Path:
-    data = page_data(assets, builds)
+def render(client, assets: Assets, builds: Path, site: Path, types: Path | None = None) -> Path:
+    data = page_data(assets, builds, types)
     css = _icons(client, assets, data)
     # "</" inside a script element could end it early.
-    text = json.dumps(_rounded(data), separators=(",", ":")).replace("</", "<\\/")
+    text = json.dumps(_rounded(data), separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
     page = TEMPLATE.read_text().replace("/*ICONS*/", css).replace("/*DATA*/", text)
     site.mkdir(parents=True, exist_ok=True)
     out = site / "index.html"

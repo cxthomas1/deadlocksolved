@@ -7,6 +7,9 @@ to sell or replace, imbue targets, and ability unlock and upgrade order. Where a
 distinct styles (gun, spirit, ...), show each one separately. Say how sure we are, and say "not
 enough data" instead of guessing.
 
+On top of that, every hero gets a gun, a vitality and a spirit build, however rarely it is played.
+These carry no confidence label; the page says how many games they are made from.
+
 **Done means:** one command pulls the data and produces a browsable page of builds for all heroes.
 
 ## Data rules (ask the owner before changing any of these)
@@ -26,10 +29,11 @@ These live in `config.py`; `fetch.py` re-checks mode and rank on every match it 
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # once
-.venv/bin/deadlock-solved all      # fetch + build + render -> site/index.html
+.venv/bin/deadlock-solved all      # fetch + build + types + render -> site/index.html
 .venv/bin/deadlock-solved fetch    # only pull new matches (resumes where it stopped)
 .venv/bin/deadlock-solved build    # only recompute builds from downloaded matches
-.venv/bin/deadlock-solved render   # only rebuild the page from data/builds/
+.venv/bin/deadlock-solved types    # only recompute the gun, vitality and spirit builds (1 minute)
+.venv/bin/deadlock-solved render   # only rebuild the page from data/builds/ and data/types/
 .venv/bin/python -m pytest -q      # tests (made-up games with known answers, tests/world.py)
 .venv/bin/ruff check . && .venv/bin/ruff format .
 ```
@@ -56,6 +60,7 @@ A full run takes about 15 minutes the first time (8 of them downloading). No key
 | `path.py` | grows one coherent, affordable purchase order per style |
 | `skills.py` | ability order, imbue targets, starting items, sales, enemy triggers |
 | `build.py` | runs all heroes in parallel, validates on held-out games -> `data/builds/*.json` |
+| `bytype.py` | a gun, a vitality and a spirit build per hero -> `data/types/*.json` |
 | `icons.py` | item, ability and hero pictures as image sheets inside the page |
 | `render.py`, `page.html` | `site/index.html`, one self-contained page |
 | `cli.py` | the commands above |
@@ -93,6 +98,30 @@ of win rate, so ranking by effect alone picks noise and drops items every strong
 7. **Validity.** Placebo test, split-half agreement, agreement with the API's own item WPA, a test
    on the last fifth of the window, and how items with each label did there. Results are shown on
    the page, good or bad.
+
+### Gun, vitality and spirit builds (`bytype.py`)
+
+**This stage must never change the original builds** (owner's rule). It runs after `build.py`,
+reads `data/work/` and `data/builds/`, and writes only `data/types/`. The original modules do not
+import it and are not edited for it. Never put its rows into the shared pools of `build.run`
+(`_posteriors`, `_settle_family`): that would shift the original numbers. `test_bytype.py` checks
+this. If the stage fails, `all` still renders the page without these builds, then exits with an
+error.
+
+- A game has a type if, at 20,000 souls spent, that type holds at least 45% of the item value and
+  leads by 5 points. The finished order must lead by 5 points there and by 10 at a typical end.
+- If a shown style already is a full, well-supported build of the type, the button opens it
+  (recommended style first). Otherwise the order is grown by the same path builder from the hero's
+  own games of that type. Games of other heroes were tried and fit much worse.
+- No player counts for more than a fifth. Under 20 games, the hero's closest games join.
+- If the type falls short, the off-type item that the fewest of these players own is taken out of
+  their games, and the order is grown again.
+- Item effects come from all games of the hero, shrunk in a call of their own.
+- No win rate is shown: two fair ways to correct for why players change type disagree.
+- Hide test (on the page): with all but 50 games of a type hidden, how close is the build to what
+  the hidden players held, next to the build made from all games?
+- If `build.py` has too few games to recommend anything for a hero (first days after a patch), this
+  stage adds a "solved" build from all of the hero's games.
 
 An item's number means "buying it now, against other buys at that price". For an item everybody
 ends up owning, that is about timing, not about whether the item is good. Say so where it is shown.
