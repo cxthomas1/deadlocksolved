@@ -1,0 +1,97 @@
+"""Command line entry point: fetch, build, render, or all three."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import shutil
+import time
+
+from . import config
+
+log = logging.getLogger("deadlock_solved")
+RUN = config.DATA / "run.json"  # what the last fetch covered
+WORK = config.DATA / "work"
+BUILDS = config.DATA / "builds"
+
+
+def fetch_all(client) -> None:
+    """Pull every qualifying match since the last balance patch."""
+    from . import assets, fetch, patches
+
+    data = assets.load(client)
+    patch, newer = patches.current(client)
+    log.info("balance patch: %s", patch.title.strip())
+    for p in newer:
+        log.info("newer post without normal-mode balance changes: %s", p.title.strip())
+    probe_after = max((p.published for p in newer), default=2**62)
+    since, now = patch.published, int(time.time())
+    run = fetch.fetch_band(client, since, now, data.event_items, probe_after)
+
+    span = run["since"], run["until"]
+    games = fetch.hero_games(fetch.window_files(fetch.band_dir(config.MIN_BADGE), *span))
+    thin = sorted(h for h in data.heroes if games.get(h, 0) < config.MIN_HERO_GAMES)
+    if thin:
+        names = ", ".join(data.heroes[h]["name"] for h in thin)
+        log.info("under %d Oracle+ games, adding Emissary: %s", config.MIN_HERO_GAMES, names)
+        fetch.fetch_band(
+            client, since, now, data.event_items, probe_after,
+            config.FALLBACK_BADGE, config.FALLBACK_MAX_BADGE, thin,
+        )  # fmt: skip
+    run |= {
+        "patch": {"title": patch.title.strip(), "link": patch.link, "published": patch.published},
+        "newer_posts": [p.title.strip() for p in newer],
+        "fallback_heroes": thin,
+        "fetched_at": now,
+    }
+    RUN.write_text(json.dumps(run, indent=1))
+    log.info("%s", run)
+
+
+def build_all(client) -> None:
+    """Recompute every build from the downloaded matches."""
+    from . import assets, build, fetch, model
+
+    if not RUN.exists():
+        raise SystemExit("no matches yet: run `deadlock-solved fetch` first")
+    run = json.loads(RUN.read_text())
+    data = assets.load(client)
+    thin = run["fallback_heroes"]
+    span = run["since"], run["until"]
+    files = fetch.window_files(fetch.band_dir(config.MIN_BADGE), *span)
+    if thin:
+        low = fetch.band_dir(config.FALLBACK_BADGE, config.FALLBACK_MAX_BADGE, thin)
+        files += fetch.window_files(low, *span)
+    shutil.rmtree(WORK, ignore_errors=True)
+    facts = model.prepare(files, data, WORK, thin)
+    build.run(WORK, data, facts | {"run": run}, client, BUILDS)
+
+
+def render_all(client) -> None:
+    from . import assets, render
+
+    if not (BUILDS / "summary.json").exists():
+        raise SystemExit("no builds yet: run `deadlock-solved build` first")
+    log.info("page written to %s", render.render(client, assets.load(client), BUILDS, config.SITE))
+
+
+COMMANDS = {
+    "fetch": (fetch_all,),
+    "build": (build_all,),
+    "render": (render_all,),
+    "all": (fetch_all, build_all, render_all),
+}
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    parser = argparse.ArgumentParser(prog="deadlock-solved", description=__doc__)
+    parser.add_argument("command", choices=list(COMMANDS))
+    client = config.make_client()
+    for step in COMMANDS[parser.parse_args().command]:
+        step(client)
+
+
+if __name__ == "__main__":
+    main()
