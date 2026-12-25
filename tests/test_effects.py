@@ -3,7 +3,7 @@ import pytest
 from world import INDEX, games
 
 from deadlock_solved import effects
-from deadlock_solved.effects import contrast, selection_sd, settle, shrink
+from deadlock_solved.effects import contrast, selection_sd, settle, shrink, shrink_to_mean
 
 
 def _rows(rng, true=0.05, quality=0.10, accounts=4000, per=10):
@@ -81,6 +81,57 @@ def test_estimate_finds_the_good_item_and_not_the_winners_toy(tmp_path, monkeypa
     assert e.plain[good] == pytest.approx(8, abs=3.5 * e.plain_se[good])
     assert e.plain[toy] < 0 and e.plain[plain] < 0
     assert e.within[good] == pytest.approx(8, abs=3.5 * e.within_se[good])
+
+
+def test_a_coin_flip_item_is_worth_nothing_however_popular(tmp_path):
+    """Whoever is about to do well buys twice as much, so gets two tries at the item.
+
+    Leaving out players who buy it a minute later would make it look good.
+    """
+    rng = np.random.default_rng(5)
+    n = 24_000
+    well = rng.random(n) < 0.5
+    orders = []
+    for w in well:
+        order = [6, 4, 2, 1]  # both tries then fall into one time window
+        for other in (21, 23)[: 1 + w]:
+            order.append(22 if 22 not in order and rng.random() < 0.6 else other)
+        orders.append(order)
+    g = games(tmp_path, orders, accounts=rng.integers(0, 4000, n), bonus=well * 0.3)
+    e = effects.estimate(g)
+    coin = INDEX.pos[22]
+    assert abs(e.plain[coin]) < 2.5 * e.plain_se[coin] and e.plain_se[coin] < 1
+
+
+def test_effect_with_and_without_the_enemy_it_answers(tmp_path):
+    rng = np.random.default_rng(6)
+    n = 24_000
+    pick, enemy = rng.choice([21, 22, 23], n), rng.random(n) < 0.5
+    g = games(
+        tmp_path, [[1, int(p)] for p in pick], accounts=rng.integers(0, 4000, n),
+        bonus=np.where((pick == 21) & enemy, 0.10, 0.0),
+    )  # fmt: skip
+    good = INDEX.pos[21]
+    there, there_se, gone, gone_se, buys, both = effects.estimate(g, facing={good: enemy}).facing[
+        good
+    ]
+    assert there == pytest.approx(10, abs=3 * there_se)
+    assert gone == pytest.approx(0, abs=3 * gone_se)
+    assert buys / both == pytest.approx(0.5, abs=0.03)
+
+
+def test_shrink_to_mean():
+    cover, means = [], []
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        truth, se = rng.normal(0.8, 0.5, 200), rng.uniform(0.3, 2, 200)
+        est, sd, mean, _ = shrink_to_mean(truth + rng.normal(0, se), se)
+        cover.append(np.mean(np.abs(est - truth) < 1.96 * sd))
+        means.append(mean)
+    assert np.mean(means) == pytest.approx(0.8, abs=0.05)
+    assert 0.92 < np.mean(cover) < 0.99 and min(cover) > 0.8
+    same = shrink_to_mean(0.8 + rng.normal(0, se), se)[0]
+    assert np.std(same) < 0.25  # no real differences: all get nearly the same number
 
 
 def test_placebo_shows_nothing(tmp_path):

@@ -317,4 +317,7 @@ def shrink_to_mean(est, se) -> tuple[np.ndarray, np.ndarray, float, float]:
     keep = tau2 / (tau2 + v)
     mu_var = 1 / w.sum()
     out = keep * est + (1 - keep) * mu
-    return out, np.sqrt(keep * v + (1 - keep) ** 2 * mu_var), float(mu), float(mu_var**0.5)
+    # How much they differ is itself uncertain; the errors allow for twice that.
+    wide = tau2 + 2 * np.sqrt(2 / (w**2).sum())
+    sd = np.sqrt(wide * v / (wide + v) + (1 - keep) ** 2 * mu_var)
+    return out, sd, float(mu), float(mu_var**0.5)

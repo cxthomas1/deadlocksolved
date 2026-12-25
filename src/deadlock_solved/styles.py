@@ -21,11 +21,8 @@ MIN_STABLE = 0.8  # adjusted Rand index between two random halves
 
 @dataclass
 class Style:
-    name: str
     share: float
-    members: np.ndarray  # bool per player
     spend: dict[str, float]  # share of early souls per category; melee overlaps the others
-    signature: list[int]  # items that set the style apart
 
 
 def early_build(g: HeroGames) -> tuple[np.ndarray, np.ndarray]:
@@ -93,7 +90,10 @@ def _spend_shares(x, g):
 
 
 def _distinct(x, label, k, g) -> bool:
-    """Do all groups really buy different things?"""
+    """Do all groups buy different things early on?
+
+    Deliberately not strict: `build.py` merges groups whose full builds end up alike.
+    """
     probs = np.stack([x[label == c].mean(0) for c in range(k)])
     shares = _spend_shares(x, g)
     spend = np.stack([shares[label == c].mean(0) for c in range(k)])
@@ -104,13 +104,23 @@ def _distinct(x, label, k, g) -> bool:
             moved = np.abs(spend[a] - spend[b]).max()
             differ = (gap >= 0.35).sum()  # items one group buys far more often
             other_role = moved >= 0.15 and weighted >= 0.55 and differ >= 3
-            other_items = weighted >= 0.75 and differ >= 5
+            other_items = weighted >= 0.70 and differ >= 4
             if not (other_role or other_items):
                 return False
     return True
 
 
-def find_styles(g: HeroGames, seed=0, max_fit=12_000) -> list[Style]:
+def by_size(label: np.ndarray, reached: np.ndarray) -> np.ndarray:
+    """Renumber groups so that 0 is the most played one."""
+    old = np.unique(label)
+    size = [(label[reached] == c).sum() for c in old]
+    new = np.empty(label.max() + 1, int)
+    new[old[np.argsort(size, kind="stable")[::-1]]] = np.arange(len(old))
+    return new[label]
+
+
+def find_styles(g: HeroGames, seed=0, max_fit=12_000) -> np.ndarray:
+    """The style of each player: 0 for the most played one, then 1, 2, ..."""
     rng = np.random.default_rng(seed)
     x, reached = early_build(g)
     use = np.flatnonzero(x[reached].mean(0) >= 0.03)
@@ -119,7 +129,6 @@ def find_styles(g: HeroGames, seed=0, max_fit=12_000) -> list[Style]:
     if len(fit_rows) > max_fit:
         fit_rows = rng.choice(fit_rows, max_fit, replace=False)
     label = np.zeros(g.n, int)
-    k_best = 1
     for k in (2, 3, 4):
         half = rng.permutation(fit_rows)
         cut = len(half) // 2
@@ -133,53 +142,60 @@ def find_styles(g: HeroGames, seed=0, max_fit=12_000) -> list[Style]:
         if sizes.min() < max(MIN_GAMES, MIN_SHARE * reached.sum()):
             continue
         if _distinct(x[reached], cand[reached], k, g):
-            k_best, label = k, cand
+            label = cand
+    return by_size(label, reached)
 
+
+def describe(g: HeroGames, label: np.ndarray) -> list[Style]:
+    """How common each style is and what its first souls go into."""
+    x, reached = early_build(g)
     shares = _spend_shares(x, g)
     cost = x * g.index.cost
     melee = cost[:, g.index.melee].sum(1) / np.maximum(cost.sum(1), 1)
-    overall = x[reached].mean(0)
     out = []
-    for c in range(k_best):
-        members = label == c
-        core = members & reached
+    for c in range(label.max() + 1):
+        core = (label == c) & reached
         spend = [float(v) for v in (*shares[core].mean(0), melee[core].mean())]
-        prob = x[core].mean(0)
-        rest = x[reached & ~members].mean(0) if k_best > 1 else overall
-        lift = (prob - rest) * g.index.cost
-        signature = [int(i) for i in np.argsort(-lift)[:4] if prob[i] - rest[i] > 0.15]
-        out.append(
-            Style(
-                name="",
-                share=float(core.sum() / reached.sum()),
-                members=members,
-                spend=dict(zip(("weapon", "vitality", "spirit", "melee"), spend, strict=True)),
-                signature=signature,
-            )
-        )
-    out.sort(key=lambda s: -s.share)
-    _name(out, g)
+        names = ("weapon", "vitality", "spirit", "melee")
+        out.append(Style(float(core.sum() / reached.sum()), dict(zip(names, spend, strict=True))))
     return out
 
 
-def _name(styles: list[Style], g: HeroGames) -> None:
-    for s in styles:
-        gun, spirit, tank = s.spend["weapon"], s.spend["spirit"], s.spend["vitality"]
-        if s.spend["melee"] >= 0.2:
-            s.name = "Melee"
-        elif tank > 0.45 and tank > max(gun, spirit) + 0.1:
-            s.name = "Tank"
-        elif abs(gun - spirit) <= 0.15:
-            s.name = "Hybrid"
-        else:
-            s.name = "Gun" if gun > spirit else "Spirit"
-    names = [s.name for s in styles]
+def _family(spend: dict[str, float]) -> str:
+    gun, spirit, tank = spend["weapon"], spend["spirit"], spend["vitality"]
+    if spend["melee"] >= 0.15:
+        return "Melee"
+    if tank > max(gun, spirit) + 0.05:
+        return "Tank"
+    if abs(gun - spirit) <= 0.15:
+        return "Hybrid"
+    return "Gun" if gun > spirit else "Spirit"
+
+
+def name_styles(
+    spends: list[dict], own: np.ndarray, paths: list[list[int]], index
+) -> tuple[list[str], list[list[int]]]:
+    """Names and signature items: what a style buys and the others do not.
+
+    own: (styles, items) share of players who ever buy the item. Only items on the
+    style's own path count, so that a name never points at something we do not show.
+    """
+    signature: list[list[int]] = []
+    for i, path in enumerate(paths):
+        others = np.delete(own, i, axis=0)
+        gap = own[i] - others.max(0) if len(others) else np.zeros(own.shape[1])
+        items: list[int] = []
+        for least, lead in ((0.60, 0.35), (0.50, 0.25)):
+            good = [k for k in path if own[i, k] >= least and gap[k] >= lead and k not in items]
+            items += sorted(good, key=lambda k: -gap[k] * index.cost[k] ** 0.5)
+        signature.append(items[:4])
+    names = [_family(s) for s in spends]
+    twice = {n for n in names if names.count(n) > 1}
     used: set[str] = set()
-    for s in styles:
-        if names.count(s.name) > 1:  # same family twice: add what sets it apart
-            for i in s.signature:
-                label = f"{s.name}: {g.index.name[i]}"
-                if label not in used:
-                    s.name = label
-                    break
-        used.add(s.name)
+    for i, name in enumerate(names):
+        if name in twice:
+            free = [index.name[k] for k in signature[i] if index.name[k] not in used]
+            if free:
+                used.add(free[0])
+                names[i] = f"{name}: {free[0]}"
+    return names, signature

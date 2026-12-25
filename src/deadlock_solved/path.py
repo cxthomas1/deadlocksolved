@@ -301,7 +301,10 @@ class PathBuilder:
                     phase=int(phase[k]),
                     share=float(soon[k]),
                     similar=int((sim >= 0.6).sum()) if held.any() else len(players),
-                    alternatives=[{"item": o, "share": float(soon[o])} for o in others[:3]],
+                    alternatives=[
+                        {"item": o, "share": float(soon[o]), "phase": int(phase[o])}
+                        for o in others[:3]
+                    ],
                     ahead_of=ahead_of,
                     ahead_share=0.0 if ahead_of is None else float(self._share_first(ahead_of)[k]),
                 )
