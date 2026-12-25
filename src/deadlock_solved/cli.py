@@ -16,12 +16,14 @@ WORK = config.DATA / "work"
 BUILDS = config.DATA / "builds"
 TYPES = config.DATA / "types"  # the gun, vitality and spirit builds, kept apart from BUILDS
 LONG = config.DATA / "long"  # how all of those go on in a long game, kept apart from both
+EARLY = 24  # with fewer hours of matches than this, a build that fails only came too early
 
 
 def fetch_all(client) -> None:
     """Pull every qualifying match since the last balance patch."""
-    from . import assets, fetch, patches
+    from . import assets, fetch, patches, roster
 
+    roster.refresh(client)
     data = assets.load(client)
     patch, newer = patches.current(client)
     log.info("balance patch: %s", patch.title.strip())
@@ -51,9 +53,9 @@ def fetch_all(client) -> None:
     log.info("%s", run)
 
 
-def build_all(client) -> None:
-    """Recompute every build from the downloaded matches."""
-    from . import assets, build, fetch, model
+def build_all(client) -> list[str]:
+    """Recompute every build from the downloaded matches. Returns what a person must look at."""
+    from . import assets, build, fetch, model, roster
 
     if not RUN.exists():
         raise SystemExit("no matches yet: run `deadlock-solved fetch` first")
@@ -62,12 +64,27 @@ def build_all(client) -> None:
     thin = run["fallback_heroes"]
     span = run["since"], run["until"]
     files = fetch.window_files(fetch.band_dir(config.MIN_BADGE), *span)
+    hours = len(files) * fetch.WINDOW // 3600
     if thin:
         low = fetch.band_dir(config.FALLBACK_BADGE, config.FALLBACK_MAX_BADGE, thin)
         files += fetch.window_files(low, *span)
+    full = roster.complete(client, data, files)
     shutil.rmtree(WORK, ignore_errors=True)
-    facts = model.prepare(files, data, WORK, thin)
-    build.run(WORK, data, facts | {"run": run}, client, BUILDS)
+    facts = model.prepare(files, full, WORK, thin)
+    data = roster.settle(WORK, full, data)
+    try:
+        build.run(WORK, data, facts | {"run": run}, client, BUILDS)
+    except Exception as exc:
+        if hours > EARLY:
+            raise
+        raise SystemExit(
+            f"only {hours} hours of matches since the patch, too few for the builder (8 were enough "
+            "in tests). Run it again later; the page stays as it is."
+        ) from exc
+    for old in BUILDS.glob("[0-9]*.json"):  # of a hero who had a build in an earlier run
+        if int(old.stem) not in data.heroes:
+            old.unlink()
+    return roster.changed_rules(WORK, data)
 
 
 def types_all(client) -> None:
@@ -117,18 +134,21 @@ def main() -> None:
     parser.add_argument("command", choices=list(COMMANDS))
     client = config.make_client()
     steps = COMMANDS[parser.parse_args().command]
-    failed = []
+    failed, changed = [], []
     for step in steps:
         try:
-            step(client)
+            changed += step(client) or []
         except Exception:
             # The builds people play must reach the page even if the extra ones fail.
             if step not in EXTRA or step is steps[-1]:
                 raise
             log.exception("this time without %s", EXTRA[step])
             failed.append(EXTRA[step])
-    if failed:
-        raise SystemExit(f"the page is ready, but without {' and '.join(failed)}")
+    notes = [f"without {' and '.join(failed)}"] if failed else []
+    if changed:
+        notes.append(f"the game's rules seem to have changed: {'; '.join(changed)}")
+    if notes:
+        raise SystemExit(f"ready, but {', and '.join(notes)}")
 
 
 if __name__ == "__main__":

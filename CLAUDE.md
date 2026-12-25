@@ -57,6 +57,7 @@ A full run takes about 15 minutes the first time (8 of them downloading). No key
 | `assets.py` | heroes, items, components, imbue and active flags from the API |
 | `fetch.py` | two-hour windows -> one parquet file each in `data/matches/` |
 | `economy.py` | shop rules: component credit, refunds, slots, actives, affordability |
+| `roster.py` | readies the data when a hero comes or goes mid-patch, notices changed rules |
 | `model.py` | loads matches, win-probability model, state at every purchase -> `data/work/` |
 | `hero.py` | one hero's games: item index, prices paid, ownership times |
 | `effects.py` | adjusted item effects, same-player split, shrinkage |
@@ -169,6 +170,32 @@ after both, only reads them and writes only `data/long/`. No other stage imports
 - Each late part names the order it belongs to, with its sales. After `types` or `build`, run
   `long` again: where an order changed, the page leaves the late part out and the log says so.
 
+### New patches and new heroes (`roster.py`)
+
+Run `all` again after a patch; nothing runs by itself. Heroes, items, prices, abilities and the
+last level come from the API, which `fetch` always reads anew. This was tried on made-up futures:
+new, removed and changed items, all orders legal; heroes released 2 hours to a day ago; a hero
+taken out; the first hours of a patch; a patch during an event.
+
+- `build.py` needs games of every hero on both sides of its training split. A hero released in the
+  last fifth of the window has none before it, and then *no* hero got a build. So `roster.settle`
+  gives such a hero a split of its own (the first 80% of its games) before the builder runs. Under
+  20 games, or if it cannot be picked now, a hero is left out. If there is no such hero nothing is
+  touched: the original builds came out byte for byte the same.
+- Matches are only fetched 3 hours after they were played and the builder needs about 8 hours of
+  them, so the first page is possible about half a day after a patch. Before that the old page
+  stays and the command says why. Numbers settle over the first days.
+- **Written into the code, not in the API:** 9 slots and 3 more, 4 active items, half the price
+  back on a sale (`economy.py`), 16 ability steps (`skills.py`), 600 souls at the start
+  (`longgame.py`). `roster.changed_rules` looks at whether players still keep to the slots, active
+  items and ability steps, and `all` ends with a message if not. The refund and the start souls
+  cannot be seen in the matches: read the patch notes.
+- `patches.py` finds a balance patch by lines that start with a dash and hold a change word and a
+  number. All posts so far do. Check the patch name on the page after a big update; if it is wrong
+  set `DEADLOCK_SOLVED_PATCH_START` (unix seconds).
+- 22 days of matches need 7 GB of memory and it grows with the days, so 15 GB last for about 7
+  weeks. The longest time between two patches so far was 43 days.
+
 An item's number means "buying it now, against other buys at that price". For an item everybody
 ends up owning, that is about timing, not about whether the item is good. Say so where it is shown.
 
@@ -207,10 +234,16 @@ on top, oldest first. Each was tested to undo cleanly, newest first.
 | `4ec2c43`, `7bdcb71`, `33a9d00` | the gun, vitality and spirit builds (`bytype.py`, `types`) |
 | `9e42603` | how every build goes on up to the last level (`longgame.py`, `long`) |
 | `2c9e8ee` | that part is called Luxury and is the last stage; the front page starts with the heroes |
+| `0f78d43` | keeps working when a hero is released mid-patch (`roster.py`) |
 
+- Only the step for new heroes: `git revert 0f78d43`. Without it, a hero released mid-patch stops
+  all builds.
 - Only the newest layout: `git revert 2c9e8ee`.
-- Luxury as well: `git revert 2c9e8ee 9e42603`.
-- Everything, back to the first version: `git revert 2c9e8ee 9e42603 33a9d00 7bdcb71 4ec2c43`.
+- Luxury as well: `git revert 0f78d43 2c9e8ee 9e42603`.
+- Everything, back to the first version:
+  `git revert 0f78d43 2c9e8ee 9e42603 33a9d00 7bdcb71 4ec2c43`.
+- The last two take the step for new heroes out too, because the parts share lines in `cli.py`.
+  Put it back by hand afterwards: `roster.py`, its test and its lines in `cli.py`.
 - The gun, vitality and spirit builds cannot go alone: Luxury uses their code.
 
 Later commits may touch the same lines, so undo those first. Afterwards run `render`. The builds of
