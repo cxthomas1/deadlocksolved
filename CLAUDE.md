@@ -234,10 +234,16 @@ on top, oldest first. Each was tested to undo cleanly, newest first.
 | `4ec2c43`, `7bdcb71`, `33a9d00` | the gun, vitality and spirit builds (`bytype.py`, `types`) |
 | `9e42603` | how every build goes on up to the last level (`longgame.py`, `long`) |
 | `2c9e8ee` | that part is called Luxury and is the last stage; the front page starts with the heroes |
+| `0f78d43` | keeps working when a hero is released mid-patch (`roster.py`) |
 
+- Only the step for new heroes: `git revert 0f78d43`. Without it, a hero released mid-patch stops
+  all builds.
 - Only the newest layout: `git revert 2c9e8ee`.
-- Luxury as well: `git revert 2c9e8ee 9e42603`.
-- Everything, back to the first version: `git revert 2c9e8ee 9e42603 33a9d00 7bdcb71 4ec2c43`.
+- Luxury as well: `git revert 0f78d43 2c9e8ee 9e42603`.
+- Everything, back to the first version:
+  `git revert 0f78d43 2c9e8ee 9e42603 33a9d00 7bdcb71 4ec2c43`.
+- The last two take the step for new heroes out too, because the parts share lines in `cli.py`.
+  Put it back by hand afterwards: `roster.py`, its test and its lines in `cli.py`.
 - The gun, vitality and spirit builds cannot go alone: Luxury uses their code.
 
 Later commits may touch the same lines, so undo those first. Afterwards run `render`. The builds of
