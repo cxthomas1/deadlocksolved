@@ -57,6 +57,7 @@ A full run takes about 15 minutes the first time (8 of them downloading). No key
 | `assets.py` | heroes, items, components, imbue and active flags from the API |
 | `fetch.py` | two-hour windows -> one parquet file each in `data/matches/` |
 | `economy.py` | shop rules: component credit, refunds, slots, actives, affordability |
+| `roster.py` | readies the data when a hero comes or goes mid-patch, notices changed rules |
 | `model.py` | loads matches, win-probability model, state at every purchase -> `data/work/` |
 | `hero.py` | one hero's games: item index, prices paid, ownership times |
 | `effects.py` | adjusted item effects, same-player split, shrinkage |
@@ -168,6 +169,32 @@ after both, only reads them and writes only `data/long/`. No other stage imports
   other item is no fair rival: nobody wants most of them.
 - Each late part names the order it belongs to, with its sales. After `types` or `build`, run
   `long` again: where an order changed, the page leaves the late part out and the log says so.
+
+### New patches and new heroes (`roster.py`)
+
+Run `all` again after a patch; nothing runs by itself. Heroes, items, prices, abilities and the
+last level come from the API, which `fetch` always reads anew. This was tried on made-up futures:
+new, removed and changed items, all orders legal; heroes released 2 hours to a day ago; a hero
+taken out; the first hours of a patch; a patch during an event.
+
+- `build.py` needs games of every hero on both sides of its training split. A hero released in the
+  last fifth of the window has none before it, and then *no* hero got a build. So `roster.settle`
+  gives such a hero a split of its own (the first 80% of its games) before the builder runs. Under
+  20 games, or if it cannot be picked now, a hero is left out. If there is no such hero nothing is
+  touched: the original builds came out byte for byte the same.
+- Matches are only fetched 3 hours after they were played and the builder needs about 8 hours of
+  them, so the first page is possible about half a day after a patch. Before that the old page
+  stays and the command says why. Numbers settle over the first days.
+- **Written into the code, not in the API:** 9 slots and 3 more, 4 active items, half the price
+  back on a sale (`economy.py`), 16 ability steps (`skills.py`), 600 souls at the start
+  (`longgame.py`). `roster.changed_rules` looks at whether players still keep to the slots, active
+  items and ability steps, and `all` ends with a message if not. The refund and the start souls
+  cannot be seen in the matches: read the patch notes.
+- `patches.py` finds a balance patch by lines that start with a dash and hold a change word and a
+  number. All posts so far do. Check the patch name on the page after a big update; if it is wrong
+  set `DEADLOCK_SOLVED_PATCH_START` (unix seconds).
+- 22 days of matches need 7 GB of memory and it grows with the days, so 15 GB last for about 7
+  weeks. The longest time between two patches so far was 43 days.
 
 An item's number means "buying it now, against other buys at that price". For an item everybody
 ends up owning, that is about timing, not about whether the item is good. Say so where it is shown.
