@@ -21,7 +21,7 @@ buying (an enemy hero, a losing lane) are only partly visible in the data.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -57,8 +57,8 @@ def contrast(y, d, account, base=None, cell=None, habit=None) -> Contrast:
     """Regress y on d, holding fixed the player's average d (and base or cells).
 
     `habit` groups the rows over which that average is taken (default: the
-    account). It must never mix rows of one game: they share one result, which
-    would hide any effect. Errors are clustered by player account.
+    account). It should not span many rows of one game: they share one result,
+    which would hide any effect. Errors are clustered by player account.
     """
     y, d = y.astype(np.float64), d.astype(np.float64)
     habit = account if habit is None else habit
@@ -133,6 +133,8 @@ class Effects:
     before: np.ndarray  # buyers' average win chance just before buying
     lead: np.ndarray  # median soul lead over the average enemy at purchase
     when: np.ndarray  # median purchase second
+    # item -> (effect, error) with the enemy, the same without, buys with, buys
+    facing: dict[int, tuple] = field(default_factory=dict)
 
     def settled(self, select_sd: float):
         return settle(self.within, self.within_se, self.gap, self.gap_var, self.cov, select_sd)
@@ -159,11 +161,17 @@ def _residual(g: HeroGames, rows, y):
     return r - x @ beta, w
 
 
-def estimate(g: HeroGames, phase: int | None = None, permute=None, seed=0) -> Effects:
+def estimate(g: HeroGames, phase=None, permute=None, seed=0, facing=None) -> Effects:
     """Effects for one hero and style; phase 0 = lane, 1 = later, None = all.
 
     `permute` is a random generator that shuffles item labels inside each
     comparison cell: a placebo whose true effects are all zero.
+    `facing` maps an item to a bool per player (is the enemy it answers in the
+    game?); its effect is then also estimated with and without that enemy.
+
+    Purchases to compare with are chosen only by what is known at that second:
+    the item is not owned yet. Leaving out players who buy it a minute later, or
+    the buyer's own next purchases, would use the future and favour popular items.
     """
     k_items = len(g.index)
     out = Effects(*(np.full(k_items, np.nan) for _ in range(12)))
@@ -202,8 +210,6 @@ def estimate(g: HeroGames, phase: int | None = None, permute=None, seed=0) -> Ef
         item[by_cell] = real[shuffled]
     owned = g.owned_or_built_at
     habit = account * len(TIME_EDGES) + window
-    decision = player.astype(np.int64) * len(TIME_EDGES) + window
-    taken = np.zeros(g.n * len(TIME_EDGES), bool)
     by_item = np.argsort(item, kind="stable")
     first = np.searchsorted(item[by_item], np.arange(k_items + 1))
     for k in range(k_items):
@@ -226,16 +232,23 @@ def estimate(g: HeroGames, phase: int | None = None, permute=None, seed=0) -> Ef
         other = other[item[other] != k]
         if permute is None:
             other = other[owned[player[other], k] > t[other]]
-        # What the buyer bought alongside it is not an alternative to it.
-        taken[decision[buy]] = True
-        other = other[~taken[decision[other]]]
-        taken[decision[buy]] = False
         idx = np.concatenate([buy, other])
         d = np.zeros(len(idx))
         d[:n] = 1
         c = contrast(r[idx], d, account[idx], cell=cell[idx], habit=habit[idx])
         for name, value in vars(c).items():
             getattr(out, name)[k] = value
+        if facing and k in facing:
+            flag = facing[k][player[idx]]
+            parts = []
+            for part in (flag, ~flag):
+                if d[part].sum() < MIN_BUYS:
+                    break
+                i = idx[part]
+                c = contrast(r[i], d[part], account[i], cell=cell[i], habit=habit[i])
+                parts += [c.plain, c.plain_se]
+            else:
+                out.facing[k] = (*parts, int(d[flag].sum()), n)
     return out
 
 
@@ -280,3 +293,28 @@ def shrink(est: np.ndarray, se: np.ndarray) -> dict[str, np.ndarray]:
         "tau": np.sqrt(tau2),
         "tau_item": np.sqrt(tau_item2),
     }
+
+
+def shrink_to_mean(est, se) -> tuple[np.ndarray, np.ndarray, float, float]:
+    """Pull estimates toward their common mean by how little they really differ.
+
+    Returns the new estimates, their errors, the common mean and its error.
+    """
+    v = np.asarray(se, float) ** 2
+    est = np.asarray(est, float)
+
+    def mean(tau2):
+        w = 1 / (v + tau2)
+        return (w * est).sum() / w.sum(), w
+
+    lo, hi = 0.0, 400.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        mu, w = mean(mid)
+        lo, hi = (mid, hi) if (w * (est - mu) ** 2).sum() > len(est) - 1 else (lo, mid)
+    tau2 = (lo + hi) / 2
+    mu, w = mean(tau2)
+    keep = tau2 / (tau2 + v)
+    mu_var = 1 / w.sum()
+    out = keep * est + (1 - keep) * mu
+    return out, np.sqrt(keep * v + (1 - keep) ** 2 * mu_var), float(mu), float(mu_var**0.5)

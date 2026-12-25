@@ -23,9 +23,19 @@ DISCOUNT = 0.6  # each later purchase counts this much less
 CLOSE = 0.4  # an alternative must be at least this common to be considered
 EFFECT_WEIGHT = 0.25  # one point of win rate is worth a 28% lead in adoption
 MAINSTREAM = 0.5  # how strongly the whole style's habits hold back rare side paths
-FIRST = 0.65  # buy j before k if this many of those who buy both do so
 CATCH_UP = 1.0  # pull toward items most of the style already holds at this spend
 MAX_STEPS = 34
+
+# An item may only be bought if real players of the style do so in this spot.
+FLOOR = 0.15  # similar players who buy it soon ...
+STAPLE = 0.60  # ... unless this many of the style own it
+EARLY, LATE = 0.10, 0.75  # share of an item's owners who have it at this spend
+RARE = 0.40  # an item fewer own is left out once it is late
+CLASH = 0.5  # two items owned together less than half as often as by chance
+KEEP_WORSE = 0.65  # an item that clearly loses games stays only if this many own it
+
+FIRST = 0.65  # buy j before k if this many of those who own both did so
+PART_GAP = 100  # seconds a component must be useful before it is merged
 
 
 @dataclass
@@ -37,14 +47,26 @@ class PathStep:
     share: float  # of similar players who bought it within the next few purchases
     similar: int  # players whose inventory really resembled ours here
     alternatives: list[dict] = field(default_factory=list)
+    ahead_of: int | None = None  # the more common next buy that this one was put before
+    ahead_share: float = 0.0  # of those who own both, how many bought this one first
+    parts: list[int] = field(default_factory=list)  # usual components this path skips
     result: StepResult | None = None
 
 
 class PathBuilder:
     def __init__(
-        self, g: HeroGames, theta: np.ndarray, effect_weight=EFFECT_WEIGHT, mainstream=MAINSTREAM
+        self,
+        g: HeroGames,
+        theta: np.ndarray,
+        sd: np.ndarray | None = None,
+        effect_weight=EFFECT_WEIGHT,
+        mainstream=MAINSTREAM,
     ):
-        """theta: (2, items) posterior mean effect in lane and later."""
+        """theta, sd: (2, items) adjusted effect and its error, in lane and later.
+
+        Effects are relative to other items of the same price. Using them across
+        prices was checked on held-out games and beats staying inside a price.
+        """
         self.g, self.theta, self.weight = g, theta, effect_weight
         self.mainstream = mainstream
         self.ix = g.index
@@ -57,10 +79,35 @@ class PathBuilder:
         self.curve_nw = np.maximum.accumulate(np.concatenate([[600], self.curve[ok]]))
         self.has = g.bought_at < NEVER
         self.has_rate = self.has.mean(0)
-        self._before: dict[int, np.ndarray] = {}
+        self.worse = np.zeros_like(theta, bool)
+        if sd is not None and effect_weight:
+            self.worse = (theta < -1.96 * sd) & (self.has_rate < KEEP_WORSE)
+        self._first_share: dict[int, np.ndarray] = {}
+        self._set_windows()
+        self._set_clashes()
         end = g.nw.max(1)
         self.final_median = float(np.median(end))
         self.cap = float(np.quantile(end, 0.8))
+
+    def _set_windows(self) -> None:
+        """Between which total spends do owners of each item buy it?"""
+        n = len(self.ix)
+        self.opens, self.late, self.closes = np.zeros(n), np.full(n, np.inf), np.full(n, np.inf)
+        order = np.argsort(self.g.b_item, kind="stable")
+        start = np.searchsorted(self.g.b_item[order], np.arange(n + 1))
+        for k in range(n):
+            spent = self.g.b_spent[order[start[k] : start[k + 1]]]
+            if len(spent) >= 20:
+                self.opens[k], self.late[k] = np.quantile(spent, [EARLY, LATE])
+                if self.has_rate[k] < RARE:
+                    self.closes[k] = self.late[k]
+
+    def _set_clashes(self) -> None:
+        """Pairs that players of this style avoid owning together."""
+        own = self.has.astype(np.float32)
+        both = own.T @ own
+        chance = self.g.n * np.outer(self.has_rate, self.has_rate)
+        self.clash = (both < CLASH * chance) & (chance >= 50)
 
     def time_at(self, souls: float) -> float | None:
         """When the median player has earned this much; None if later than we can see."""
@@ -68,9 +115,9 @@ class PathBuilder:
             return None
         return float(np.interp(souls, self.curve_nw, self.curve_t))
 
-    def _open_slots(self, players, e, weight, floor: int) -> int:
+    def _open_slots(self, players, e, weight, floor: int, ahead: int = 1) -> int:
         """Slots most similar players have open when they buy their next item."""
-        walkers = self.g.b_walkers[np.minimum(e + 1, self.last[players])]
+        walkers = self.g.b_walkers[np.minimum(e + ahead, self.last[players])]
         have = np.array([weight[walkers >= n].sum() for n in (1, 2, 3)]) / weight.sum()
         return max(floor, BASE_SLOTS + int((have >= 0.5).sum()))
 
@@ -97,27 +144,43 @@ class PathBuilder:
         weight = np.exp(8 * (sim - sim.max(initial=0)))
         return players, e, now[:, 0], theirs, sim, weight, usual
 
-    def _comes_first(self, k: int, open_items: np.ndarray) -> int:
-        """Put first what players who own both items bought first."""
-        seen = {k}
-        while True:
-            ahead = open_items & self._usually_before(k)
-            ahead[list(seen)] = False
-            if not ahead.any():
-                return k
-            k = int(np.argmax(np.where(ahead, self.has_rate, -1)))
-            seen.add(k)
-
-    def _usually_before(self, k: int) -> np.ndarray:
-        if k not in self._before:
+    def _share_first(self, k: int) -> np.ndarray:
+        """Of the players who own both, how many bought each other item before k?"""
+        if k not in self._first_share:
             when = self.g.bought_at[self.has[:, k]]
             both = when < NEVER
             n = both.sum(0)
             first = (both & (when < when[:, [k]])).sum(0)
-            self._before[k] = (n >= 100) & (first >= FIRST * n)
-        return self._before[k]
+            self._first_share[k] = np.where(n >= 100, first / np.maximum(n, 1), 0.0)
+        return self._first_share[k]
 
-    def _sale(self, held, buying, players, e, now, theirs, weight) -> int:
+    def _comes_first(self, k: int, due, thin, part) -> tuple[int, int | None]:
+        """Put first what players who own both items bought first.
+
+        `thin` items are too rarely bought here to be moved up, unless they are a
+        component of k and it is still their usual time and a slot is free (`part`).
+        """
+        lead, seen = k, {k}
+        while True:
+            component = self.ix.contains[k]
+            ahead = due & np.where(component, part, ~thin) & (self._share_first(k) >= FIRST)
+            ahead[list(seen)] = False
+            if not ahead.any():
+                return k, None if k == lead else lead
+            k = int(np.argmax(np.where(ahead, self.has_rate, -1)))
+            seen.add(k)
+
+    def _parts(self, k: int) -> np.ndarray:
+        """Components that most owners of upgrade k bought well before it."""
+        out = np.zeros(len(self.ix), bool)
+        when = self.g.bought_at[self.has[:, k]]
+        for c in np.flatnonzero(self.ix.contains[k]):
+            gap = when[:, k].astype(int) - when[:, c]
+            before = gap >= 0
+            out[c] = before.mean() >= FIRST and np.median(gap[before]) >= PART_GAP
+        return out
+
+    def _sale(self, held, buying, needed, players, e, now, theirs, weight) -> int:
         """Which held item similar players give up around now."""
         g, ix = self.g, self.ix
         horizon = g.b_t[np.minimum(e + LOOKAHEAD, self.last[players])][:, None]
@@ -125,11 +188,14 @@ class PathBuilder:
         sold = theirs & (gone <= horizon) & (gone > now[:, None]) & ~g.merged[players]
         w = weight[:, None]
         rate = (sold * w).sum(0) / np.maximum((theirs * w).sum(0), 1e-9)
-        # Prior: cheap items go first, so that rarely held items do not win on noise.
+        # Prior: how often owners ever sell it, and cheap items before dear ones.
         n = (theirs * w).sum(0)
-        prior = np.array([0, 0.10, 0.04, 0.005, 0.002])[ix.tier]
+        prior = self._sold_rate * np.array([1, 1, 0.7, 0.3, 0.15])[ix.tier]
         rate = (rate * n + prior * 30) / (n + 30)
-        rate[~held | ix.contains[buying]] = -1
+        parts = ix.contains[needed].any(0)  # still to be merged into something
+        if (held & ~ix.contains[buying] & ~parts).any():
+            rate[parts] = -1
+        rate[~held | ix.contains[buying]] = -2
         return int(np.argmax(rate))
 
     def build(self) -> list[PathStep]:
@@ -138,16 +204,27 @@ class PathBuilder:
         Going step by step, a cheap early item can be overlooked until it is late.
         Once the whole set is known, it is bought when players normally buy it.
         """
-        planned = np.zeros(len(self.ix), bool)
-        planned[[s.item for s in self._grow(None)]] = True
+        sold = (self.g.b_gone < NEVER) & ~self.g.b_merged
+        n = len(self.ix)
+        owners = np.maximum(np.bincount(self.g.b_item, minlength=n), 1)
+        self._sold_rate = np.bincount(self.g.b_item[sold], minlength=n) / owners
+
+        planned = np.zeros(n, bool)
+        for step in self._grow(None):
+            planned[step.item] = True
+            planned |= self._parts(step.item)
         steps = self._grow(planned)
         self._check(steps)
+        had: set[int] = set()
+        for step in steps:
+            had.add(step.item)
+            step.parts = [int(c) for c in np.flatnonzero(self._parts(step.item)) if c not in had]
         return steps
 
     def _grow(self, planned: np.ndarray | None) -> list[PathStep]:
         g, ix = self.g, self.ix
         held = np.zeros(len(ix), bool)
-        used = np.zeros(len(ix), bool)
+        done = np.zeros(len(ix), bool)  # bought, merged or no longer buildable
         spent, refunds, slots = 0, 0.0, BASE_SLOTS
         steps: list[PathStep] = []
         while spent < self.cap and len(steps) < MAX_STEPS:
@@ -165,53 +242,76 @@ class PathBuilder:
             # so what everybody else already has must count too.
             score = score / weight.sum() + CATCH_UP * usual
             soon /= weight.sum()
-            blocked = used | held | ix.contains[held | used].any(0)
+
+            price = ix.cost - (ix.contains & held) @ ix.cost
+            after = spent + price
+            # Lane or later? What counts is when the item can be paid for.
+            when = np.interp(after - refunds, self.curve_nw, self.curve_t, right=np.inf)
+            phase = (when >= 600).astype(int)
+            effect = np.where(phase == 0, self.theta[0], self.theta[1])
+            worse = np.where(phase == 0, self.worse[0], self.worse[1])
+
+            blocked = done | held | ix.contains[held].any(0)
             actives = held & ix.active
             for k in np.flatnonzero(ix.active & ~blocked):
                 if (actives & ~ix.contains[k]).sum() >= MAX_ACTIVES:
                     blocked[k] = True
-            score[blocked] = 0
+            blocked |= worse | self.clash[held].any(0)
+            blocked |= after < self.opens
+            thin = ((soon < FLOOR) & (self.has_rate < STAPLE)) | (after > self.closes)
+            if (blocked | thin | (score <= 0)).all() and spent < self.final_median:
+                thin = soon < FLOOR / 2  # players part ways here: take the most common way
+            score[blocked | thin] = 0
             # Similar players are few late on, so also ask how many of all players
             # of this style who got this far ever own the item.
             reached = g.b_spent[self.last] >= spent
             score *= (self.has[reached].mean(0)) ** self.mainstream
             if score.max() <= 0:
                 break
-            t = self.time_at(max(spent - refunds, 600))
-            phase = 0 if t is not None and t < 600 else 1
             close = score >= CLOSE * score.max()
-            value = np.where(
-                close, np.log(np.maximum(score, 1e-9)) + self.weight * self.theta[phase], -np.inf
-            )
+            value = np.where(close, np.log(np.maximum(score, 1e-9)) + self.weight * effect, -np.inf)
             k = int(np.argmax(value))
-            if planned is not None:
-                k = self._comes_first(k, planned & ~blocked)
-            merged = held & ix.contains[k]
-            price = int(ix.cost[k] - ix.cost[merged].sum())
             slots = self._open_slots(players, e, weight, slots)
+            full = held.sum() >= slots
+            ahead_of = None
+            if planned is not None:
+                part = np.zeros(len(ix), bool) if full else after <= self.late
+                k, ahead_of = self._comes_first(k, planned & ~blocked, thin, part)
+            merged = held & ix.contains[k]
+            if full and not merged.any():
+                # A slot opens soon: first upgrade something we hold, if we can.
+                upgrades = np.isfinite(value) & (ix.contains & held).any(1)
+                if upgrades.any() and self._open_slots(players, e, weight, slots, 3) > slots:
+                    k, ahead_of = int(np.argmax(np.where(upgrades, value, -np.inf))), None
+                    merged = held & ix.contains[k]
             sell = []
             if held.sum() - merged.sum() + 1 > slots:
-                s = self._sale(held, k, players, e, now, theirs, weight)
+                needed = np.zeros(len(ix), bool) if planned is None else planned & ~done & ~held
+                s = self._sale(held, k, needed, players, e, now, theirs, weight)
                 sell = [s]
                 held[s] = False
                 refunds += ix.cost[s] * 0.5
+                done |= ix.contains[:, s]  # its upgrades would now cost full price
             others = [int(o) for o in np.argsort(-value) if o != k and np.isfinite(value[o])]
             steps.append(
                 PathStep(
                     item=k,
                     sell=sell,
                     slots=slots,
-                    phase=phase,
+                    phase=int(phase[k]),
                     share=float(soon[k]),
                     similar=int((sim >= 0.6).sum()) if held.any() else len(players),
                     alternatives=[{"item": o, "share": float(soon[o])} for o in others[:3]],
+                    ahead_of=ahead_of,
+                    ahead_share=0.0 if ahead_of is None else float(self._share_first(ahead_of)[k]),
                 )
             )
+            spent += int(price[k])
             held[merged] = False
             held[k] = True
-            used[k] = True
-            used |= merged
-            spent += price
+            done |= merged
+            done[k] = True
+            done |= ix.contains[k]
         return steps
 
     def _check(self, steps: list[PathStep]) -> None:
@@ -227,12 +327,33 @@ class PathBuilder:
                 raise RuntimeError(f"illegal build step {r.item.name}: {r.problems}")
 
 
-def pair_support(g: HeroGames, final: list[int]) -> tuple[int, tuple[int, int] | None]:
-    """The rarest pair in the final inventory and how many players owned both."""
-    owned = g.bought_at[:, final] < 32000
-    both = owned.T.astype(np.int32) @ owned.astype(np.int32)
-    np.fill_diagonal(both, np.iinfo(np.int32).max)
+def rarest_pair(g: HeroGames, final: list[int]) -> tuple[int, float, tuple[int, int] | None]:
+    """The two final items owned together least often compared with chance.
+
+    Returns joint owners, joint owners relative to chance, and the pair.
+    """
     if len(final) < 2:
-        return 0, None
-    a, b = np.unravel_index(np.argmin(both), both.shape)
-    return int(both[a, b]), (final[a], final[b])
+        return 0, 1.0, None
+    owned = (g.bought_at[:, final] < NEVER).astype(np.float32)
+    both = owned.T @ owned
+    rate = owned.mean(0)
+    lift = both / np.maximum(g.n * np.outer(rate, rate), 1e-9)
+    np.fill_diagonal(lift, np.inf)
+    a, b = np.unravel_index(np.argmin(lift), lift.shape)
+    return int(both[a, b]), float(lift[a, b]), (final[a], final[b])
+
+
+def overlap(a: list[PathStep], b: list[PathStep], index, souls: float) -> float:
+    """How alike two builds are once `souls` are spent (0 to 1, by item cost)."""
+
+    def held(steps):
+        out: list[int] = []
+        for s in steps:
+            if s.result.total_needed > souls:
+                break
+            out = s.result.held
+        return {index.pos[i] for i in out}
+
+    x, y = held(a), held(b)
+    cost = index.cost
+    return float(sum(cost[i] for i in x & y) / max(1, sum(cost[i] for i in x | y)))

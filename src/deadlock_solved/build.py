@@ -6,6 +6,7 @@ import json
 import logging
 import multiprocessing
 import os
+import pickle
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -18,7 +19,7 @@ from .effects import Effects, contrast, estimate, selection_sd, settle, shrink
 from .hero import HeroGames, ItemIndex
 from .http import ApiError
 from .model import NEVER
-from .path import PathBuilder, pair_support
+from .path import PathBuilder, overlap, rarest_pair
 from .styles import early_build, find_styles
 
 log = logging.getLogger(__name__)
@@ -68,7 +69,16 @@ def _effects_pass(hid: int) -> dict:
     # Checks, on the whole hero.
     rng = np.random.default_rng(hid)
     half = rng.random(g.account.max() + 1) < 0.5
-    out["whole"] = estimate(g)
+    hero_ids = np.array(sorted(_ctx["assets"].heroes))
+    rate = (g.bought_at < NEVER).mean(0)
+    out["triggers"] = {
+        int(k): t for k in np.flatnonzero(rate >= 0.03) if (t := skills.triggers(g, k, hero_ids))
+    }
+    facing = {
+        k: g.enemies[:, np.isin(hero_ids, [r["hero"] for r in t])].any(1)
+        for k, t in out["triggers"].items()
+    }
+    out["whole"] = estimate(g, facing=facing)
     out["placebo"] = estimate(g, permute=rng)
     out["halves"] = [estimate(g.subset(half[g.account] == h)) for h in (True, False)]
     return out
@@ -250,7 +260,7 @@ def _build_pass(args) -> dict:
         builder = PathBuilder(g, np.stack([p["mean"] for p in post]))
         steps = builder.build()
         final = [ix.pos[h] for h in steps[-1].result.held]
-        support, pair = pair_support(g, final)
+        support, lift, pair = rarest_pair(g, final)
         imb = skills.imbues(g)
         in_path = {s.item for s in steps}
 
@@ -512,7 +522,12 @@ def run(work: Path, assets: Assets, facts: dict, client, out: Path) -> dict:
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     fresh = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(WORKERS, fresh, _init, (work, assets)) as pool:
-        results = list(pool.map(_effects_pass, heroes))
+        saved = work / "effects.pkl"  # `model.prepare` starts from an empty folder
+        if saved.exists():
+            results = pickle.loads(saved.read_bytes())
+        else:
+            results = list(pool.map(_effects_pass, heroes))
+            saved.write_bytes(pickle.dumps(results))
         log.info("effects done, %.0fs", time.time() - t0)
         # Shuffled labels should give z-scores with spread 1. If they spread more,
         # our errors are too small, so widen them by that much.
