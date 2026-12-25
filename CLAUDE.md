@@ -196,3 +196,22 @@ Never rank by raw win rate: it mostly measures who was already ahead.
 - Keep code simple and typed where it helps. Test rules and statistics on synthetic data with a
   known answer.
 - Numbers on the page come with a sample size and an interval, or they are not shown.
+
+## What was added later, and how to take it out
+
+The first version is commit `74122e3`: the builds that players really use, nothing else. These came
+on top, oldest first. Each was tested to undo cleanly, newest first.
+
+| commit | what it added |
+| --- | --- |
+| `4ec2c43`, `7bdcb71`, `33a9d00` | the gun, vitality and spirit builds (`bytype.py`, `types`) |
+| `9e42603` | how every build goes on up to the last level (`longgame.py`, `long`) |
+| `2c9e8ee` | that part is called Luxury and is the last stage; the front page starts with the heroes |
+
+- Only the newest layout: `git revert 2c9e8ee`.
+- Luxury as well: `git revert 2c9e8ee 9e42603`.
+- Everything, back to the first version: `git revert 2c9e8ee 9e42603 33a9d00 7bdcb71 4ec2c43`.
+- The gun, vitality and spirit builds cannot go alone: Luxury uses their code.
+
+Later commits may touch the same lines, so undo those first. Afterwards run `render`. The builds of
+the first version are the same with or without all of this, so nothing has to be computed again.
