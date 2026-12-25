@@ -226,8 +226,16 @@ Never rank by raw win rate: it mostly measures who was already ahead.
 
 ## What was added later, and how to take it out
 
-The first version is commit `74122e3`: the builds that players really use, nothing else. These came
-on top, oldest first. Each was tested to undo cleanly, newest first.
+The owner's names for the two:
+
+- **Version 1** is commit `74122e3`: the builds that players really use, nothing else.
+- **Version 2** is merge commit `c6c2c7b`: the same builds plus everything in the table below. The
+  owner's Deadlock Solved page shows it since 25 December 2026.
+
+"Go back to version 1" means the "Everything" line below for the code, then `render` for the page.
+Use these names with the owner, not commit numbers.
+
+This is what version 2 added, oldest first. Each part was tested to undo cleanly, newest first.
 
 | commit | what it added |
 | --- | --- |
@@ -240,11 +248,11 @@ on top, oldest first. Each was tested to undo cleanly, newest first.
   all builds.
 - Only the newest layout: `git revert 2c9e8ee`.
 - Luxury as well: `git revert 0f78d43 2c9e8ee 9e42603`.
-- Everything, back to the first version:
+- Everything, back to version 1:
   `git revert 0f78d43 2c9e8ee 9e42603 33a9d00 7bdcb71 4ec2c43`.
 - The last two take the step for new heroes out too, because the parts share lines in `cli.py`.
   Put it back by hand afterwards: `roster.py`, its test and its lines in `cli.py`.
 - The gun, vitality and spirit builds cannot go alone: Luxury uses their code.
 
 Later commits may touch the same lines, so undo those first. Afterwards run `render`. The builds of
-the first version are the same with or without all of this, so nothing has to be computed again.
+version 1 are the same with or without all of this, so nothing has to be computed again.
