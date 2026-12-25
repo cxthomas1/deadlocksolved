@@ -28,7 +28,7 @@ import os
 import shutil
 import time
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -39,7 +39,7 @@ from .assets import Assets
 from .effects import LANE_END, estimate
 from .hero import HeroGames, ItemIndex
 from .model import GRID, NEVER
-from .path import FIRST, LOOKAHEAD, PathBuilder, PathStep
+from .path import FIRST, LOOKAHEAD, STAPLE, PathBuilder, PathStep
 
 log = logging.getLogger(__name__)
 
@@ -56,8 +56,10 @@ OWN_WEIGHT = 3  # ... but let the real ones count this much more
 
 WIDE = 400  # closest games of the hero to look at when those of the type run out
 LONG_ENOUGH = 0.90  # share of a typical game that an order should cover
-# What to try, in turn, from where an order stops: rules to lift, only items of the type?
-LADDER = ((0, True), (1, False), (1, True), (2, False), (2, True), (3, True))
+LATE_IN = 0.95  # "late in the game": this far into a typical one
+ROOM = 0.4  # the second try keeps the type ahead at every purchase from this part of MARK on
+LAST_BUY = 3200  # souls: when this close to the end, a purchase may be the last one
+NONE = (np.inf,) * 3  # no rule of the builder lifted
 MAX_REMOVED = 30
 STILL_GOING = 10  # stop an order when fewer rows of the pool than this go on
 BACKED = 10  # once it is long enough, a further step needs this many real games like it
@@ -131,6 +133,20 @@ def _fair_weights(account: np.ndarray, vote: np.ndarray) -> np.ndarray:
     return vote * (votes / before)[who]
 
 
+def _times(n: int, rows: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    """How often to repeat each of `n` games so that `rows` count as `weight` says."""
+    times = np.zeros(n, np.int64)
+    if len(rows) >= POOL and np.ptp(weight) < 1e-9:
+        times[rows] = 1
+        return times
+    want = weight / weight.sum() * max(POOL, len(rows))
+    whole = np.floor(want).astype(np.int64)
+    short = max(POOL, len(rows)) - whole.sum()
+    whole[np.argsort(whole - want, kind="stable")[:short]] += 1
+    times[rows] = whole
+    return times
+
+
 def _is(types: np.ndarray, kind: int | None) -> np.ndarray:
     return types >= 0 if kind is None else types == kind
 
@@ -153,15 +169,7 @@ def games_of_type(g: HeroGames, kind: int | None, types, share):
     vote = np.ones(len(rows))
     vote[: len(mine)] = OWN_WEIGHT if len(near) else 1
     weight = _fair_weights(g.account[rows], vote)
-    times = np.zeros(g.n, np.int64)
-    if len(rows) >= POOL and np.ptp(weight) < 1e-9:
-        times[rows] = 1
-    else:
-        want = weight / weight.sum() * max(POOL, len(rows))
-        whole = np.floor(want).astype(np.int64)
-        short = max(POOL, len(rows)) - whole.sum()
-        whole[np.argsort(whole - want, kind="stable")[:short]] += 1
-        times[rows] = whole
+    times = _times(g.n, rows, weight)
     return _repeat(g, times), np.repeat(np.arange(g.n), times), len(near)
 
 
@@ -210,24 +218,41 @@ def _income(g: HeroGames) -> dict:
 
 
 class TypeBuilder(PathBuilder):
-    """The path builder of `path.py`, whose rules can be lifted from some spend on.
+    """The path builder of `path.py`, told to keep one item type ahead.
 
-    lift[0]: an item may come later than usual, lift[1]: it may be one that players rarely
-    own together with ours, lift[2]: it may be one that clearly does worse than its rivals.
+    start: items to buy first, in this order.
+    room: from this spend on, an item of another type is only bought while the type keeps
+        the lead it needs.
+    lift: spends from which a rule no longer holds. [0]: an item may come later than usual,
+        [1]: it may be one that players rarely own together with ours, [2]: it may be one
+        that clearly does worse than its rivals.
     """
 
-    def __init__(self, pool, theta, sd, income: dict, lift=(np.inf,) * 3):
+    def __init__(self, pool, theta, sd, income: dict, kind=None, start=(), room=np.inf, lift=NONE):
         super().__init__(pool, theta, sd)
         vars(self).update(income)
-        self.lift, self.rules = lift, (self.closes, self.clash, self.worse)
+        self.kind, self.start, self.room, self.lift = kind, list(start), room, lift
+        self.rules = self.closes, self.clash, self.worse
+        self.step = 0  # purchases so far
+        self.dead = np.zeros(len(self.ix), bool)
+
+    def _grow(self, planned):
+        if self.start and planned is None:
+            # Only with a plan does the builder ask `_comes_first` for each purchase.
+            planned = np.zeros(len(self.ix), bool)
+        return super()._grow(planned)
 
     def _neighbours(self, held, spent):
-        """Called at the start of each step: also set the rules that hold there."""
+        """Called once at the start of each step: also set the rules that hold there."""
+        self.step = self.step + 1 if held.any() else 0
         off = [spent >= s for s in self.lift]
         closes, clash, worse = self.rules
         self.closes = np.full_like(closes, np.inf) if off[0] else closes
         self.clash = np.zeros_like(clash) if off[1] else clash
         self.worse = np.zeros_like(worse) if off[2] else worse
+        self.banned = self.dead.copy()
+        if self.kind is not None and spent >= self.room and self.step >= len(self.start):
+            self.banned |= self._in_the_way(held, spent)
         out = super()._neighbours(held, spent)
         going = len(out[0])
         if going >= 100 or going < STILL_GOING:
@@ -237,35 +262,34 @@ class TypeBuilder(PathBuilder):
         again = np.tile(np.arange(going), -(-100 // going))
         return *(x[again] for x in out[:6]), out[6]
 
-
-class Continuation(TypeBuilder):
-    """Buys `start` in that order, then goes on as usual, but with items of one type only."""
-
-    def __init__(self, pool, theta, sd, income: dict, lift, start: list[int], kind: int):
-        super().__init__(pool, theta, sd, income, lift)
-        self.start, self.step = start, 0
-        self.other = self.ix.slot != kind
-
-    def _grow(self, planned):
-        # Only with a plan does the builder ask `_comes_first` for each purchase.
-        return super()._grow(np.zeros(len(self.ix), bool) if planned is None else planned)
-
-    def _neighbours(self, held, spent):
-        self.step = self.step + 1 if spent else 0
-        out = super()._neighbours(held, spent)
-        self.banned = self.other & (self.step >= len(self.start))
-        return out
+    def _in_the_way(self, held, spent) -> np.ndarray:
+        """Items of another type that would cost the type the lead it needs by then."""
+        ix, value = self.ix, _by_type(self.ix)
+        parts = ix.contains & held
+        after = value[held].sum(0) - parts @ value + value
+        total = spent + ix.cost - parts @ ix.cost
+        lead = after[:, self.kind] - np.delete(after, self.kind, 1).max(1)
+        need = np.where(total <= MARK, LEAD, 0)
+        need = np.where(total + LAST_BUY >= self.final_median, END_LEAD, need)
+        return (ix.slot != self.kind) & (lead < need * after.sum(1))
 
     def _comes_first(self, k, due, thin, part):
         if self.step < len(self.start):
             return self.start[self.step], None
         return super()._comes_first(k, due, thin, part)
 
-    def _parts(self, k):  # nobody in this pool may own an item of `start`
+    def _open_slots(self, players, e, weight, floor, ahead=1):
+        if ahead > 1 and self.step < len(self.start):
+            return floor  # with full slots the builder may upgrade something else first: not here
+        return super()._open_slots(players, e, weight, floor, ahead)
+
+    def _parts(self, k):  # nobody in the pool may own an item of `start`
         return super()._parts(k) if self.has[:, k].any() else np.zeros(len(self.ix), bool)
 
     def _dead_ends(self, steps):
-        return [s for s in super()._dead_ends(steps) if s.item not in self.start]
+        out = [s for s in super()._dead_ends(steps) if s.item not in self.start]
+        self.dead[[s.item for s in out if self.has_rate[s.item] < STAPLE]] = True
+        return out
 
 
 def _weak_spot(stages, end: float, kind: int | None, ix: ItemIndex, end_lead=END_LEAD):
@@ -298,7 +322,12 @@ class Order:
     steps: list[PathStep]
     b: TypeBuilder
     games: HeroGames
-    removed: list[int]
+    removed: list[int]  # items taken out of these games
+    others: tuple[int, int] | None = None  # from these souls on, made from so many other games
+
+    @property
+    def items(self) -> list[int]:
+        return [s.item for s in self.steps]
 
     @property
     def stops(self) -> int:
@@ -314,21 +343,21 @@ def _stages(steps: list[PathStep], ix: ItemIndex) -> list[tuple[int, list[int]]]
     return [(s.result.total_needed, [ix.pos[x] for x in s.result.held]) for s in steps]
 
 
-def _grow(games: HeroGames, removed: list[int], kind, make) -> tuple[Order, list[int] | None]:
+def _grow(games: HeroGames, kind, make, removed=(), **how) -> tuple[Order, list[int] | None]:
     """An order, and the items held where the type first falls short (None if it never does)."""
-    b = make(games)
+    b = make(games, **how)
     steps, end = b.build(), b.final_median
     stages = _stages(steps, b.ix)
     weak = _weak_spot(stages, end, kind, b.ix)
     good = len(steps)
     while good and _weak_spot(stages[:good], end, kind, b.ix) is not None:
         good -= 1
-    return Order(steps[:good], b, games, removed), weak
+    return Order(steps[:good], b, games, list(removed)), weak
 
 
 def _steer(games: HeroGames, kind, rate, make) -> Order:
     """Grow the order; while the type falls short, take out what the fewest of them own."""
-    best, weak = _grow(games, [], kind, make)
+    best, weak = _grow(games, kind, make)
     removed: list[int] = []
     while len(removed) < MAX_REMOVED:
         off = [k for k in weak or [] if games.index.slot[k] != kind]
@@ -336,7 +365,7 @@ def _steer(games: HeroGames, kind, rate, make) -> Order:
             break
         removed = [*removed, min(off, key=lambda k: rate[k])]
         games = _without(games, removed[-1:])
-        order, weak = _grow(games, removed, kind, make)
+        order, weak = _grow(games, kind, make, removed)
         if order.reach > best.reach or (weak is None and order.reach >= best.reach):
             best = order
     return best
@@ -346,41 +375,87 @@ def _put_back(order: Order, games: HeroGames, kind, rate, make) -> Order:
     """Give back removed items, the most owned first, where the type leads all the same."""
     for k in sorted(order.removed, key=lambda k: -rate[k]):
         left = [x for x in order.removed if x != k]
-        new, _ = _grow(_without(games, left), left, kind, make)
-        if k in {s.item for s in new.steps} and new.reach >= order.reach:
+        new, _ = _grow(_without(games, left), kind, make, left)
+        if k in new.items and new.reach >= order.reach:
             order = new
     return order
 
 
-def _go_on(g: HeroGames, best: Order, kind: int, theta, sd, income, types, share) -> Order:
-    """Too few games of the type go on from here: ask other players of the hero.
+def _go_on(order: Order, games: HeroGames, kind, make) -> Order:
+    """Where an order stops early, go on from there until it is long enough.
+
+    First with whatever leaves the type ahead. If players do not agree on that, with one
+    item of the type, and then again with whatever leaves it ahead. Only when that is not
+    enough either, with one rule of the builder less.
+    """
+    lifted = NONE
+    for rules in range(4):
+        while order.reach < LONG_ENOUGH:
+            at = order.stops
+            how = {"room": at, "lift": tuple(at if i < rules else x for i, x in enumerate(lifted))}
+
+            def go(pool, start, how=how, removed=order.removed):
+                new, _ = _grow(pool, kind, make, removed, start=start, **how)
+                return new if new.items[: len(start)] == start else None
+
+            new = go(games, order.items)
+            if new is None or new.reach <= order.reach:
+                if kind is None:
+                    break
+                # What do they buy next if only this type counts, and nothing we have?
+                rest = np.union1d(np.flatnonzero(games.index.slot != kind), order.items)
+                only = go(_without(games, rest, at), order.items)
+                if only is None or only.reach <= order.reach:
+                    break
+                stages, n = _stages(only.steps, games.index), len(order.steps) + 1
+                while _weak_spot(stages[:n], only.b.final_median, kind, games.index) is not None:
+                    n += 1  # all of `only` leads as it should, so this ends
+                new = go(games, only.items[:n])
+                if new is None or new.stops < only.steps[n - 1].result.total_needed:
+                    new = replace(only, steps=only.steps[:n])
+            order = new
+        lifted = tuple(order.stops if i < rules else x for i, x in enumerate(lifted))
+    return order
+
+
+def _ask_others(g: HeroGames, order: Order, kind: int, make, types, share) -> Order:
+    """Too few games of the type go on from here: ask other players of the hero, too.
 
     Of those who went on with this type, how did the ones with much the same items do it?
-    Only their items of the type count, and not those that the order already has.
     """
-    at, start = best.stops, [s.item for s in best.steps]
-    skip = np.union1d(np.flatnonzero(g.index.slot != kind), start)
-    more = (g.b_spent > at) & ~np.isin(g.b_item, skip)
+    more = (g.b_spent > order.stops) & (g.index.slot[g.b_item] == kind)
+    more &= ~np.isin(g.b_item, order.items)
     goes_on = (np.bincount(g.b_player[more], minlength=g.n) > 0) & (types >= 0)
     near = np.argsort(-np.where(goes_on, share[:, kind], -1), kind="stable")
-    for size, worse in ((WIDE, np.inf), (WIDE, 0), (10 * WIDE, 0)):
-        wide = np.zeros(g.n, bool)
-        wide[near[:size]] = goes_on[near[:size]]
-        if not wide.any():
+    for size in (WIDE, 10 * WIDE):
+        if order.reach >= LONG_ENOUGH:
             break
-        new, _ = _grow(
-            _without(g.subset(wide), skip, at), best.removed, kind,
-            lambda q, w=worse: Continuation(q, theta, sd, income, (0, 0, w), start, kind),
-        )  # fmt: skip
-        if new.reach > best.reach and [s.item for s in new.steps[: len(start)]] == start:
-            best = new
-        if best.reach >= LONG_ENOUGH:
+        wide = near[:size][goes_on[near[:size]]]
+        if not len(wide):
             break
-    return best
+        weight = _fair_weights(g.account[wide], np.ones(len(wide)))
+        pool = _repeat(g, _times(g.n, wide, weight))
+        new = _go_on(order, pool, kind, make)
+        if new.reach > order.reach:
+            others = order.others or (order.stops, int((types[wide] != kind).sum()))
+            order = replace(new, others=others)
+    return order
+
+
+def _likeness(order: Order, games: HeroGames) -> float:
+    """How close the order is to what these players hold, in the middle and late in a game."""
+    end = order.b.final_median
+    marks = {int(m) for m in (MARK, (MARK + LATE_IN * end) / 2, LATE_IN * end)}
+    return float(np.mean([build._similarity(games, order.steps, m)[1].mean() for m in marks]))
 
 
 def solve(g: HeroGames, kind: int | None, theta, sd, types, share) -> dict | None:
-    """The best order for one item type (or for any), or None if there is no game to learn from."""
+    """The best order for one item type (or for any), or None if there is no game to learn from.
+
+    Two ways to keep the type ahead are tried: take out what is in the way, or buy it only
+    when the type has room for it. Of the orders that are long enough, the one closest to
+    what players of the type really hold wins.
+    """
     learn = games_of_type(g, kind, types, share)
     if learn is None:
         return None
@@ -388,29 +463,21 @@ def solve(g: HeroGames, kind: int | None, theta, sd, types, share) -> dict | Non
     income = _income(g)
     rate = (pool.bought_at < NEVER).mean(0)
 
-    def maker(lift):
-        return lambda games: TypeBuilder(games, theta, sd, income, lift)
+    def make(games, **how) -> TypeBuilder:
+        return TypeBuilder(games, theta, sd, income, kind, **how)
 
-    lifted = (np.inf,) * 3
-    best = _put_back(_steer(pool, kind, rate, maker(lifted)), pool, kind, rate, maker(lifted))
-    # Where players part ways, go on from there: with items of the type only, then with
-    # one rule less at a time.
-    for rules, only in LADDER:
-        if best.reach >= LONG_ENOUGH:
-            break
-        at, games = best.stops, best.games
-        if only and kind is not None:
-            other = np.setdiff1d(np.flatnonzero(g.index.slot != kind), [s.item for s in best.steps])
-            games = _without(games, other, at)
-        lift = tuple(min(old, at) if i < rules else old for i, old in enumerate(lifted))
-        new = _put_back(_steer(games, kind, rate, maker(lift)), games, kind, rate, maker(lift))
-        if new.reach > best.reach:
-            new.removed = best.removed + new.removed
-            best, lifted = new, lift
-    if not best.steps:
+    first = _put_back(_steer(pool, kind, rate, make), pool, kind, rate, make)
+    tries = [_go_on(first, first.games, kind, make)]
+    if kind is not None:
+        second, _ = _grow(pool, kind, make, room=ROOM * MARK)
+        tries.append(_go_on(second, pool, kind, make))
+        tries = [x for x in tries if x.steps]
+        if tries and max(x.reach for x in tries) < LONG_ENOUGH:
+            tries = [_ask_others(g, x, kind, make, types, share) for x in tries]
+    tries = [x for x in tries if x.steps]
+    if not tries:
         return None
-    if best.reach < LONG_ENOUGH and kind is not None:
-        best = _go_on(g, best, kind, theta, sd, income, types, share)
+    best = max(tries, key=lambda x: (x.reach, _likeness(x, pool)))
     used = np.zeros(g.n, bool)
     used[source] = True
     games = g.subset(used)
@@ -419,7 +486,7 @@ def solve(g: HeroGames, kind: int | None, theta, sd, types, share) -> dict | Non
         end = best.b.final_median
         long = best.steps[i - 1].result.total_needed >= LONG_ENOUGH * end
         rest = _stages(best.steps[:i], g.index)
-        if long and like[i][0] < BACKED and _weak_spot(rest, end, kind, g.index) is None:
+        if long and like[i]["similar"] < BACKED and _weak_spot(rest, end, kind, g.index) is None:
             best.steps = best.steps[:i]
             break
     return {"order": best, "games": games, "added": added, "like": like[: len(best.steps)]}
@@ -479,9 +546,9 @@ def _same_as(path, end, styles: list[dict], ix: ItemIndex) -> dict | None:
     return best
 
 
-def _alike(q: HeroGames, steps: list[PathStep], theta) -> list[tuple[int, float, list[int]]]:
-    """For each step: how many real games hold nearly the same items at that spend, how many
-    of those buy this item soon, and which of its usual components the order skips.
+def _alike(q: HeroGames, steps: list[PathStep], theta) -> list[dict]:
+    """For each step: how many real games hold nearly the same items at that spend, which part
+    of those buys this item soon, and each alternative, and which usual components are skipped.
 
     Counted on the games as they were played, each once and with nothing taken out.
     """
@@ -492,14 +559,22 @@ def _alike(q: HeroGames, steps: list[PathStep], theta) -> list[tuple[int, float,
         players, e, _, _, sim, *_ = real._neighbours(held, spent)
         close = sim >= 0.6 if held.any() else np.ones(len(players), bool)
         players, e = players[close], e[close]
-        soon = np.zeros(len(players), bool)
+        soon = np.zeros((len(players), len(q.index)), bool)
         for nxt in range(1, LOOKAHEAD + 1):
-            at = np.minimum(e + nxt, real.last[players])
-            soon |= (q.b_item[at] == s.item) & (at > e)
+            row = np.flatnonzero(e + nxt <= real.last[players])
+            soon[row, q.b_item[e[row] + nxt]] = True
+        soon = soon.mean(0) if len(players) else np.zeros(len(q.index))
         had.add(s.item)
         parts = real._parts(s.item) if real.has[:, s.item].any() else np.zeros(len(held), bool)
-        skips = [int(c) for c in np.flatnonzero(parts) if c not in had]
-        out.append((len(players), float(soon.mean()) if len(soon) else 0.0, skips))
+        others = [(a["item"], float(soon[a["item"]])) for a in s.alternatives]
+        out.append(
+            {
+                "similar": len(players),
+                "share": float(soon[s.item]),
+                "skips": [int(c) for c in np.flatnonzero(parts) if c not in had],
+                "others": sorted([x for x in others if x[1] >= 0.15], key=lambda x: -x[1]),
+            }
+        )
         spent += s.result.price
         held = np.isin(q.index.ids, s.result.held)
     return out
@@ -556,22 +631,18 @@ def _page(g, kind, types, found, eff, by_phase, styles, signature) -> dict:
                 for k in s.sell
             ],
             "from": [x.id for x in s.result.merged],
-            "skips": [ids[k] for k in skips],
+            "skips": [ids[k] for k in x["skips"]],
             "becomes": [{"item": ids[k], "share": round(r, 3)} for k, r in s.becomes],
-            "share": round(share, 3),
-            "similar": similar,
+            "share": round(x["share"], 3),
+            "similar": x["similar"],
             **reached(s),
             "effect": effect(s.item, s.phase),
             "ahead_of": None if s.ahead_share < FIRST else ids[s.ahead_of],
             "ahead_share": round(s.ahead_share, 3),
-            "alternatives": [
-                {"item": ids[a["item"]], "share": round(min(a["share"], 1), 3)}
-                for a in s.alternatives
-                if a["share"] >= 0.15
-            ],
+            "alternatives": [{"item": ids[k], "share": round(r, 3)} for k, r in x["others"]],
             "spent": s.result.spent,
         }
-        for s, (similar, share, skips) in zip(steps, found["like"], strict=True)
+        for s, x in zip(steps, found["like"], strict=True)
     ]
     in_path = {s.item for s in steps}
     swaps = []
@@ -594,9 +665,6 @@ def _page(g, kind, types, found, eff, by_phase, styles, signature) -> dict:
     targets = skills.imbues(habits)
     if habits is not g:  # an item too rare here: where do all players of the hero put it?
         targets = skills.imbues(g) | targets
-    built = ix.contains[list(in_path)].any(0)
-    left = {k for k in order.removed if k not in in_path and not built[k]}
-    left = sorted(left, key=lambda k: -rate[k])
     end = b.final_median
     return {
         "games": int(mine.sum()),
@@ -605,8 +673,10 @@ def _page(g, kind, types, found, eff, by_phase, styles, signature) -> dict:
         "path": path,
         "final": [int(i) for i in steps[-1].result.held],
         "typical_end": round(end),
+        "others": order.others and {"from": order.others[0], "games": order.others[1]},
         "left_out": [
-            {"item": ids[k], "rate": round(float(rate[k]), 3)} for k in left if rate[k] >= LEFT_OUT
+            {"item": ids[k], "rate": round(float(rate[k]), 3)}
+            for k in (_left_out(steps, end, kind, ix, rate) if kind is not None else [])
         ][:4],
         "leads_from": None if kind is None else _leads_from(steps, kind),
         "same_as": _same_as(path, end, styles, ix),
@@ -620,7 +690,7 @@ def _page(g, kind, types, found, eff, by_phase, styles, signature) -> dict:
                 if r["share"] >= 0.03
             ][:3]
             for k, rows in targets.items()
-            if k in in_path
+            if k in in_path or ids[k] in {x["item"] for x in swaps[:10]}
         },
         "sales": [],
         "situational": swaps[:10],
@@ -628,14 +698,30 @@ def _page(g, kind, types, found, eff, by_phase, styles, signature) -> dict:
     }
 
 
+def _left_out(steps, end: float, kind: int, ix: ItemIndex, rate) -> list[int]:
+    """Items of another type that many of these players own and that would not fit: with one
+    of them on top, the type would no longer lead as it should when a typical game ends."""
+    stages = [x for x in _stages(steps, ix) if x[0] <= end] or _stages(steps, ix)[:1]
+    held, value = stages[-1][1], _by_type(ix)
+    used = np.zeros(len(ix), bool)
+    used[[s.item for s in steps]] = True
+    used |= ix.contains[used].any(0)
+    out = []
+    for k in np.flatnonzero((rate >= LEFT_OUT) & ~used & (ix.slot != kind)):
+        with_it = value[[h for h in held if not ix.contains[k, h]]].sum(0) + value[k]
+        if with_it[kind] - np.delete(with_it, kind).max() < END_LEAD * with_it.sum():
+            out.append(int(k))
+    return sorted(out, key=lambda k: -rate[k])
+
+
 def _leads_from(steps: list[PathStep], kind: int) -> int | None:
     """From how many souls on this type is the largest, to the end of the order."""
     since = None
     for s in steps:
         v = np.array([s.result.spent[t] for t in TYPES.values()], float)
-        if v[kind] < np.delete(v, kind).max():
+        if v[kind] <= np.delete(v, kind).max():
             since = None
-        elif since is None and v[kind] > np.delete(v, kind).max():
+        elif since is None:
             since = s.result.total_needed
     return since
 
@@ -660,7 +746,7 @@ def _hide_test(g, kind, theta, sd, types, share, full, solved: dict) -> dict | N
         return None
     hidden = g.subset((types == kind) & ~keep)
     end = full["order"].b.final_median
-    marks = MARK, min(0.95 * end, 32_000)
+    marks = MARK, min(LATE_IN * end, 32_000)
 
     def like(steps) -> list[float]:
         return [float(build._similarity(hidden, steps, int(m))[1].mean()) for m in marks]

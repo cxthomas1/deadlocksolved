@@ -116,11 +116,15 @@ error.
   the most played. Otherwise the order is grown by the same path builder from the hero's own
   games of that type. Games of other heroes were tried and fit much worse.
 - No player counts for more than a fifth. Under 20 games, the hero's closest games join.
-- If the type falls short, the off-type item that the fewest of these players own is taken out of
-  their games, and the order is grown again. Items that were not in the way are put back.
-- If the order stops before 90% of a typical game (few players, all going separate ways), it goes
-  on from that point: with items of the type only, then with the builder's rules lifted one by
-  one, then with the hero's other players who went on with that type.
+- Two ways to keep the type ahead are tried: take the off-type item that the fewest of these
+  players own out of their games and grow the order again, or buy an off-type item only while the
+  type keeps the lead it needs. Of the complete orders, the one closest to what these players hold
+  wins. Never allow only items of the type for the rest of a game: that was tried, and orders
+  ended in items that 1% of the players own while one that 96% own was left out.
+- If an order stops before 90% of a typical game (few players, all going separate ways), it goes on
+  from there with what keeps the type ahead, then with one item of the type, then with the
+  builder's rules lifted one by one, then with the hero's other players who went on with that type
+  (the page says from where and how many).
 - Item effects come from all games of the hero, shrunk in a call of their own.
 - Shares and "similar players" are always counted on the real games, each once, never on the
   repeated or edited ones that the order is grown from.

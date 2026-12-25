@@ -84,7 +84,7 @@ def test_a_rare_type_gets_its_own_order(tmp_path):
     g = games(tmp_path, orders, accounts=range(len(orders)))
     gun, spirit = _solve(g, WEAPON), _solve(g, SPIRITS)
     assert _bought(gun) == GUN and gun["games"].n == 30 and not gun["added"]
-    assert {similar for similar, *_ in gun["like"]} == {30}  # real games, not the repeats
+    assert {x["similar"] for x in gun["like"]} == {30}  # real games, not the repeats
     assert _bought(spirit) == [i for i in magic if i != 13]  # everyone turns 13 into 16
 
 
@@ -100,48 +100,96 @@ def test_even_a_type_that_nobody_plays_gets_a_build(tmp_path):
     assert spent[WEAPON] == max(spent)
 
 
-def test_an_off_type_item_goes_when_it_would_take_the_lead(tmp_path):
-    # Weapon leads at the mark, but then everyone adds a pile of spirit items.
-    late = [1, 2, 4, 5, 11, 12, 14, 15, 16]
-    also = [1, 2, 4, 5, 6, 11, 12, 21]
-    orders = [late] * 260 + [also] * 240
-    g = games(tmp_path, orders, accounts=range(500))
+def _maker(g, kind, theta=None):
+    none = np.zeros((2, len(INDEX)))
+    income = bytype._income(g)
+    theta = none if theta is None else theta
+    return lambda games, **how: bytype.TypeBuilder(games, theta, none + 1, income, kind, **how)
+
+
+LATE = [1, 2, 4, 5, 11, 12, 14, 15, 16]  # weapon at the mark, then a pile of spirit items
+ALSO = [1, 2, 4, 5, 6, 11, 12, 21]
+
+
+def test_the_type_stays_ahead_when_players_go_on_to_another(tmp_path):
+    g = games(tmp_path, [LATE] * 260 + [ALSO] * 240, accounts=range(500))
+    make, rate = _maker(g, WEAPON), (g.bought_at < bytype.NEVER).mean(0)
+    left_alone, weak = bytype._grow(g, None, _maker(g, None))
+    assert not _leads({"order": left_alone}, WEAPON) and weak is None
+    # One way: take out what is in the way.
+    steered = bytype._steer(g, WEAPON, rate, make)
+    removed = {int(INDEX.ids[k]) for k in steered.removed}
+    assert removed and removed <= set(SPIRIT) | {21, 22, 23}
+    assert not steered.removed or not set(steered.removed) & set(steered.items)
+    assert _leads({"order": steered}, WEAPON)
+    # The other: buy it once there is room for it.
     found = _solve(g, WEAPON)
-    assert _leads(found, WEAPON) and found["order"].removed
-    removed = {int(INDEX.ids[k]) for k in found["order"].removed}
-    assert removed <= set(SPIRIT) | {21, 22, 23}
-    assert not removed & set(_bought(found))
+    assert _leads(found, WEAPON) and found["order"].reach == bytype.LONG_ENOUGH
+    assert set(_bought(found)) & set(SPIRIT)
+
+
+def test_there_is_room_for_another_type_only_while_ours_leads(tmp_path):
+    g = games(tmp_path, [ALSO] * 50, accounts=range(50))
+    b = _maker(g, WEAPON)(g)
+    held = np.zeros(len(INDEX), bool)
+    held[[INDEX.pos[i] for i in (4, 5)]] = True  # 6400 weapon
+
+    def blocked(spent, end):
+        b.final_median = end
+        return {int(INDEX.ids[k]) for k in np.flatnonzero(b._in_the_way(held, spent) & ~held)}
+
+    assert blocked(9600, end=30_000) == set()  # even 6400 of spirit only draws level
+    assert blocked(9600, end=16_000) == {16}  # but at the end a tie is not enough
+    held[INDEX.pos[14]] = True
+    assert blocked(9600, end=30_000) == {16}
+    assert blocked(9600, end=12_800) == {15, 16}
+    assert blocked(1600, end=30_000) == {15, 16}  # up to the mark it must lead by 5 points
 
 
 def test_an_item_that_was_not_in_the_way_is_put_back(tmp_path):
     g = games(tmp_path, [[1, 11, 2, 4, 5, 6]] * 300, accounts=range(300))
-    types, share = bytype.label(g)
-    none = np.zeros((2, len(INDEX)))
-    pool, _, _ = bytype.games_of_type(g, WEAPON, types, share)
-    rate = (pool.bought_at < bytype.NEVER).mean(0)
-    make = lambda q: bytype.TypeBuilder(q, none, none + 1, bytype._income(g))
+    make, rate = _maker(g, WEAPON), (g.bought_at < bytype.NEVER).mean(0)
     charm = INDEX.pos[11]
-    before, _ = bytype._grow(bytype._without(pool, [charm]), [charm], WEAPON, make)
-    assert charm not in {s.item for s in before.steps}
-    after = bytype._put_back(before, pool, WEAPON, rate, make)
-    assert charm in {s.item for s in after.steps} and not after.removed
+    before, _ = bytype._grow(bytype._without(g, [charm]), WEAPON, make, [charm])
+    assert charm not in before.items
+    after = bytype._put_back(before, g, WEAPON, rate, make)
+    assert charm in after.items and not after.removed
 
 
-def test_an_order_that_players_do_not_finish_goes_on_with_the_type(tmp_path):
-    # The gun games end early. Others who start the same go on, some with weapon items.
-    begin = [1, 2, 4]
-    orders = [begin] * 60 + [[*begin, 11, 14, 5, 15, 3]] * 300 + [SPIRIT] * 300
+def test_an_order_that_players_do_not_finish_goes_on(tmp_path):
+    # The gun games end early. Others who start the same mix all types, then buy weapon items.
+    begin = [1, 2]
+    orders = [begin] * 60 + [[*begin, 14, 21, 22, 5, 4, 6]] * 300 + [SPIRIT] * 300
     g = games(tmp_path, orders, accounts=range(len(orders)))
     types, share = bytype.label(g)
-    none = np.zeros((2, len(INDEX)))
-    income = bytype._income(g)
-    pool = g.subset(np.arange(g.n) < 60)
-    start, _ = bytype._grow(pool, [], None, lambda q: bytype.TypeBuilder(q, none, none + 1, income))
-    assert [int(INDEX.ids[s.item]) for s in start.steps] == begin
-    more = bytype._go_on(g, start, WEAPON, none, none + 1, income, types, share)
-    bought = [int(INDEX.ids[s.item]) for s in more.steps]
-    assert bought[:3] == begin and len(bought) > 3
-    assert all(INDEX.slot[INDEX.pos[i]] == WEAPON for i in bought[3:])
+    assert set(types[60:360]) == {3}
+    make = _maker(g, WEAPON)
+    start, _ = bytype._grow(g.subset(np.arange(g.n) < 60), WEAPON, make)
+    assert [int(INDEX.ids[k]) for k in start.items] == begin
+    more = bytype._ask_others(g, start, WEAPON, make, types, share)
+    bought = [int(INDEX.ids[k]) for k in more.items]
+    assert bought[:2] == begin and {4, 5, 6} & set(bought[2:])
+    assert more.others == (1600, 300)
+    assert _leads({"order": more}, WEAPON)
+
+
+def test_going_on_always_ends(tmp_path):
+    # A component that everybody upgrades, but whose upgrade clearly does worse, is a dead
+    # end. It must stay out for good, or the builder tries the same order for ever.
+    begin = [2, 4, 12]
+    orders = [begin] * 60 + [[*begin, 5, 1, 3, 14]] * 150 + [[*begin, 5, 14, 15]] * 200
+    g = games(tmp_path, orders + [SPIRIT] * 300, accounts=range(710))
+    types, share = bytype.label(g)
+    theta = np.zeros((2, len(INDEX)))
+    theta[:, INDEX.pos[3]] = -5
+    make = _maker(g, WEAPON, theta)
+    start, _ = bytype._grow(g.subset(np.arange(g.n) < 60), WEAPON, make)
+    b = make(g, start=start.items, room=start.stops)
+    rounds, dead_ends = [], b._dead_ends
+    b._dead_ends = lambda steps: rounds.append(1) or (dead_ends(steps) if len(rounds) < 9 else [])
+    b.build()
+    assert len(rounds) < 9
+    assert bytype._ask_others(g, start, WEAPON, make, types, share).steps
 
 
 def test_the_type_must_lead_where_an_order_ends():
@@ -151,14 +199,14 @@ def test_the_type_must_lead_where_an_order_ends():
     assert bytype._weak_spot(stages, end, WEAPON, INDEX) == stages[1][1]  # a tie at its end
 
 
-def test_the_type_leads_from_when_it_is_never_behind_again():
+def test_the_type_leads_from_when_it_is_always_ahead():
     def step(total, weapon, vitality):
         spent = {"weapon": weapon, "vitality": vitality, "spirit": 0}
         return SimpleNamespace(result=SimpleNamespace(total_needed=total, spent=spent))
 
     ahead, tie, behind = (1600, 800), (1600, 1600), (800, 1600)
     rows = [step(100 * i, *x) for i, x in enumerate([behind, ahead, tie, ahead], 1)]
-    assert bytype._leads_from(rows, WEAPON) == 200  # a tie in between changes nothing
+    assert bytype._leads_from(rows, WEAPON) == 400
     assert bytype._leads_from([*rows, step(500, *behind), step(600, *ahead)], WEAPON) == 600
     assert bytype._leads_from([step(100, *tie)], WEAPON) is None
 
