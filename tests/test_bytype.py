@@ -6,20 +6,13 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from conftest import files, no_api
 from world import CAT, GUN, INDEX, SPIRIT, games
 
 from deadlock_solved import build, bytype, cli, render
-from deadlock_solved.assets import Assets
-from deadlock_solved.http import ApiError
 
 WEAPON, VITALITY, SPIRITS = range(3)
 SIGNATURE = (1, 2, 3, 4)
-
-
-@pytest.fixture(autouse=True)
-def small_shop(monkeypatch):
-    """The made-up shop is too small for 20,000 souls."""
-    monkeypatch.setattr(bytype, "MARK", 8000)
 
 
 def _solve(g, kind):
@@ -85,7 +78,7 @@ def test_a_rare_type_gets_its_own_order(tmp_path):
     gun, spirit = _solve(g, WEAPON), _solve(g, SPIRITS)
     assert _bought(gun) == GUN and gun["games"].n == 30 and not gun["added"]
     assert {x["similar"] for x in gun["like"]} == {30}  # real games, not the repeats
-    assert _bought(spirit) == [i for i in magic if i != 13]  # everyone turns 13 into 16
+    assert _bought(spirit) == magic
 
 
 def test_even_a_type_that_nobody_plays_gets_a_build(tmp_path):
@@ -273,62 +266,14 @@ def test_of_two_builds_of_a_type_the_clearly_better_one_is_used():
     assert bytype._tab_of_type([spirit, worse, maybe], 0, WEAPON, INDEX) == 2
 
 
-class _Here:
-    """Stands in for the process pool: same calls, this process."""
-
-    def __init__(self, workers, context, init, args):
-        init(*args)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        pass
-
-    map = staticmethod(map)
-
-
-def _no_api(*_):
-    raise ApiError(500, "", "")
-
-
-def _files(folder):
-    return {p.name: p.read_bytes() for p in sorted(folder.iterdir())}
-
-
-@pytest.fixture
-def project(tmp_path, monkeypatch):
-    """A whole made-up run of `build`: one big hero and one with too few games to recommend."""
-    for module in (build, bytype):
-        monkeypatch.setattr(module, "ProcessPoolExecutor", _Here)
-    work = tmp_path / "work"
-    work.mkdir()
-    rng = np.random.default_rng(5)
-    for hid, size in ((1, 1500), (2, 300)):
-        orders = [list(SPIRIT) for _ in range(size - 40)] + [list(GUN) for _ in range(40)]
-        for o in orders:
-            if rng.random() < 0.3:
-                o.insert(int(rng.integers(2, 6)), int(rng.choice([21, 22])))
-        games(tmp_path, orders, accounts=rng.integers(0, size // 3, size), seed=hid)
-        (tmp_path / "hero.npz").rename(work / f"{hid}.npz")
-    heroes = {h: {"id": h, "name": f"Hero {h}"} for h in (1, 2)}
-    spells = {a: {"name": f"Spell {a}"} for a in SIGNATURE}
-    assets = Assets(CAT, frozenset(), {}, spells, heroes, dict.fromkeys(heroes, SIGNATURE))
-    facts = {"first_match": 0, "last_match": 10**6, "win_model": []}
-    build.run(work, assets, facts, SimpleNamespace(get_json=_no_api), tmp_path / "builds")
-    return SimpleNamespace(
-        work=work, assets=assets, facts=facts, builds=tmp_path / "builds", types=tmp_path / "types"
-    )
-
-
 def test_the_original_builds_never_change(project):
     """The promise to the owner: this step sits on top and changes nothing below it."""
     p = project
-    work, builds = _files(p.work), _files(p.builds)
+    work, builds = files(p.work), files(p.builds)
     page = render.page_data(p.assets, p.builds)
     bytype.run(p.work, p.assets, p.builds, p.types)
-    assert _files(p.work) == work
-    assert _files(p.builds) == builds
+    assert files(p.work) == work
+    assert files(p.builds) == builds
 
     # The page shows the same originals; everything new sits under keys of its own.
     more = render.page_data(p.assets, p.builds, p.types)
@@ -339,14 +284,14 @@ def test_the_original_builds_never_change(project):
     # Building again afterwards gives the same builds too.
     again = p.builds.with_name("again")
     (p.work / "effects.pkl").unlink()
-    build.run(p.work, p.assets, p.facts, SimpleNamespace(get_json=_no_api), again)
+    build.run(p.work, p.assets, p.facts, SimpleNamespace(get_json=no_api), again)
     for name in ("1.json", "2.json"):
         assert (again / name).read_bytes() == builds[name]
 
 
 def test_the_original_code_does_not_know_about_types():
     folder = Path(build.__file__).parent
-    top = {"bytype.py", "cli.py", "render.py"}
+    top = {"bytype.py", "longgame.py", "cli.py", "render.py"}
     for file in folder.glob("*.py"):
         text = "" if file.name in top else file.read_text()
         assert "bytype" not in text and "data/types" not in text
@@ -403,7 +348,7 @@ def test_the_page_is_made_even_if_the_types_fail(monkeypatch):
         raise ValueError("boom")
 
     steps = (lambda _: done.append("build"), broken, lambda _: done.append("render"))
-    monkeypatch.setattr(cli, "types_all", broken)
+    monkeypatch.setitem(cli.EXTRA, broken, "the gun, vitality and spirit builds")
     monkeypatch.setitem(cli.COMMANDS, "all", steps)
     monkeypatch.setattr(cli.config, "make_client", lambda: None)
     monkeypatch.setattr("sys.argv", ["deadlock-solved", "all"])

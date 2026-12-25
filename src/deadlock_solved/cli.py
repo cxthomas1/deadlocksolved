@@ -1,4 +1,4 @@
-"""Command line entry point: fetch, build, types, render, or all of them."""
+"""Command line entry point: fetch, build, types, long, render, or all of them."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ RUN = config.DATA / "run.json"  # what the last fetch covered
 WORK = config.DATA / "work"
 BUILDS = config.DATA / "builds"
 TYPES = config.DATA / "types"  # the gun, vitality and spirit builds, kept apart from BUILDS
+LONG = config.DATA / "long"  # how all of those go on in a long game, kept apart from both
 
 
 def fetch_all(client) -> None:
@@ -78,21 +79,35 @@ def types_all(client) -> None:
     bytype.run(WORK, assets.load(client), BUILDS, TYPES)
 
 
+def long_all(client) -> None:
+    """Work out how every build goes on in a long game. Leaves BUILDS and TYPES as they are."""
+    from . import assets, longgame
+
+    if not (BUILDS / "summary.json").exists() or not (WORK / "effects.pkl").exists():
+        raise SystemExit("no builds yet: run `deadlock-solved build` first")
+    longgame.run(WORK, assets.load(client), BUILDS, TYPES, LONG)
+
+
 def render_all(client) -> None:
     from . import assets, render
 
     if not (BUILDS / "summary.json").exists():
         raise SystemExit("no builds yet: run `deadlock-solved build` first")
-    page = render.render(client, assets.load(client), BUILDS, config.SITE, TYPES)
+    page = render.render(client, assets.load(client), BUILDS, config.SITE, TYPES, LONG)
     log.info("page written to %s", page)
 
 
+EXTRA = {  # steps that the page can do without
+    types_all: "the gun, vitality and spirit builds",
+    long_all: "how the builds go on in a long game",
+}
 COMMANDS = {
     "fetch": (fetch_all,),
     "build": (build_all,),
     "types": (types_all,),
+    "long": (long_all,),
     "render": (render_all,),
-    "all": (fetch_all, build_all, types_all, render_all),
+    "all": (fetch_all, build_all, types_all, long_all, render_all),
 }
 
 
@@ -102,18 +117,18 @@ def main() -> None:
     parser.add_argument("command", choices=list(COMMANDS))
     client = config.make_client()
     steps = COMMANDS[parser.parse_args().command]
-    failed = False
+    failed = []
     for step in steps:
         try:
             step(client)
         except Exception:
             # The builds people play must reach the page even if the extra ones fail.
-            if step is not types_all or step is steps[-1]:
+            if step not in EXTRA or step is steps[-1]:
                 raise
-            log.exception("no gun, vitality and spirit builds this time")
-            failed = True
+            log.exception("this time without %s", EXTRA[step])
+            failed.append(EXTRA[step])
     if failed:
-        raise SystemExit("the page is ready, but without the gun, vitality and spirit builds")
+        raise SystemExit(f"the page is ready, but without {' and '.join(failed)}")
 
 
 if __name__ == "__main__":

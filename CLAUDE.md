@@ -10,6 +10,9 @@ enough data" instead of guessing.
 On top of that, every hero gets a gun, a vitality and a spirit build, however rarely it is played.
 These carry no confidence label; the page says how many games they are made from.
 
+Every build also says how it goes on if the game runs long, up to the souls of the last level
+(49,200 now).
+
 **Done means:** one command pulls the data and produces a browsable page of builds for all heroes.
 
 ## Data rules (ask the owner before changing any of these)
@@ -29,11 +32,12 @@ These live in `config.py`; `fetch.py` re-checks mode and rank on every match it 
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # once
-.venv/bin/deadlock-solved all      # fetch + build + types + render -> site/index.html
+.venv/bin/deadlock-solved all      # fetch + build + types + long + render -> site/index.html
 .venv/bin/deadlock-solved fetch    # only pull new matches (resumes where it stopped)
 .venv/bin/deadlock-solved build    # only recompute builds from downloaded matches
 .venv/bin/deadlock-solved types    # only recompute the gun, vitality and spirit builds (2 minutes)
-.venv/bin/deadlock-solved render   # only rebuild the page from data/builds/ and data/types/
+.venv/bin/deadlock-solved long     # only recompute how the builds go on in a long game (1 minute)
+.venv/bin/deadlock-solved render   # only rebuild the page from data/builds/, types/ and long/
 .venv/bin/python -m pytest -q      # tests (made-up games with known answers, tests/world.py)
 .venv/bin/ruff check . && .venv/bin/ruff format .
 ```
@@ -61,6 +65,7 @@ A full run takes about 15 minutes the first time (8 of them downloading). No key
 | `skills.py` | ability order, imbue targets, starting items, sales, enemy triggers |
 | `build.py` | runs all heroes in parallel, validates on held-out games -> `data/builds/*.json` |
 | `bytype.py` | a gun, a vitality and a spirit build per hero -> `data/types/*.json` |
+| `longgame.py` | how every build goes on up to the last level -> `data/long/*.json` |
 | `icons.py` | item, ability and hero pictures as image sheets inside the page |
 | `render.py`, `page.html` | `site/index.html`, one self-contained page |
 | `cli.py` | the commands above |
@@ -135,6 +140,32 @@ error.
 - If `build.py` has too few games to recommend anything for a hero (first days after a patch), this
   stage adds a "solved" build from all of the hero's games, and the hero's page opens with it.
   Tried with the first 8 hours of a patch: every hero still gets every build.
+
+### If the game goes long (`longgame.py`)
+
+**This stage must never change the original builds or the typed ones** (owner's rule). It runs
+after both, only reads them and writes only `data/long/`. No other stage imports it, and
+`test_longgame.py` checks this. If it fails, the page is still made without this part.
+
+- The last level's souls come from the API's hero data plus the 600 every player starts with.
+- It replays a finished order exactly, then lets the same path builder go on. Only games that got
+  further than the order count, and only of that build. A style uses its own item numbers, the
+  same as in its Swaps table.
+- Few such games: a style trusts its own from 10 on, since other styles play differently. A type
+  trusts its own from 100 on; below that, the hero's games that went on with that type fit unseen
+  players better. That is for choosing: from 20 games on the numbers shown are the build's own,
+  which describe its players better, with those of the others next to them if they helped to
+  choose. If nobody shows the way, the item most of the furthest players end with is
+  next. So it works in the first hours of a patch and if hardly any game ever gets that far.
+- It sells what owners give up most often, only if it cost less than the new item, and never what
+  this stage added. It never buys what most owners have sold again by then. The builds of
+  `bytype.py` keep their type ahead by 5 points; a style that a button opens need not.
+- Tried on unseen players and dropped: moving towards what players hold at the end (it sold dear
+  items for cheap ones), buying what most who lack it buy next, and selling what the fewest hold.
+- The page's check compares each pick with the most bought other item at that price. The average
+  other item is no fair rival: nobody wants most of them.
+- Each late part names the order it belongs to, with its sales. After `types` or `build`, run
+  `long` again: where an order changed, the page leaves the late part out and the log says so.
 
 An item's number means "buying it now, against other buys at that price". For an item everybody
 ends up owning, that is about timing, not about whether the item is good. Say so where it is shown.
