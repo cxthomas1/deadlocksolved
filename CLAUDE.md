@@ -141,7 +141,9 @@ error.
   stage adds a "solved" build from all of the hero's games, and the hero's page opens with it.
   Tried with the first 8 hours of a patch: every hero still gets every build.
 
-### If the game goes long (`longgame.py`)
+### Luxury: if the game goes long (`longgame.py`)
+
+The page calls this part "Luxury" and shows it as the last stage of the item order (owner's wish).
 
 **This stage must never change the original builds or the typed ones** (owner's rule). It runs
 after both, only reads them and writes only `data/long/`. No other stage imports it, and
