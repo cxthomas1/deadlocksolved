@@ -52,10 +52,11 @@ A full run takes about 15 minutes the first time (8 of them downloading). No key
 | `model.py` | loads matches, win-probability model, state at every purchase -> `data/work/` |
 | `hero.py` | one hero's games: item index, prices paid, ownership times |
 | `effects.py` | adjusted item effects, same-player split, shrinkage |
-| `styles.py` | splits a hero into distinct styles |
+| `styles.py` | finds and names a hero's distinct styles |
 | `path.py` | grows one coherent, affordable purchase order per style |
 | `skills.py` | ability order, imbue targets, starting items, sales, enemy triggers |
 | `build.py` | runs all heroes in parallel, validates on held-out games -> `data/builds/*.json` |
+| `icons.py` | item, ability and hero pictures as image sheets inside the page |
 | `render.py`, `page.html` | `site/index.html`, one self-contained page |
 | `cli.py` | the commands above |
 
@@ -76,15 +77,22 @@ of win rate, so ranking by effect alone picks noise and drops items every strong
 3. **Item or player?** Some builds are simply played by better players. Every comparison is split
    into a same-player part and a between-player part. The two are weighed by how much they disagree
    over all items (`selection_sd`, `settle`), then shrunk toward the item's all-hero value.
-4. **Styles.** Players are grouped by what their first 16k souls bought. A split is kept only if it
-   is stable, big enough and really buys different things. The most played style is shown first
-   unless another one clearly beats it.
+4. **Styles.** Players are grouped by what their first 16k souls bought. A split needs stable
+   groups of at least 10%, and groups whose full builds end up alike are merged. Styles are
+   compared with the most played one, which stays first unless another clearly beats it.
 5. **Path.** At each step, look at real players of that style holding nearly the same items at the
    same spend, and see what they bought next. The adjusted effect breaks close calls. A second pass
-   puts the chosen items in the order players buy them. Every step is checked by `economy.py`.
-6. **Validity.** Placebo test, split-half agreement, agreement with the API's own item WPA, and a
-   test on the last fifth of the window. Results are shown on the page, good or bad. What they say
-   so far: the choice of style is worth points of win rate, fine-tuning inside a style is not.
+   puts the chosen items in the order players buy them. The rules at the top of `path.py` keep out
+   items that few similar players buy, that come too early or late, that players avoid owning
+   together, or that clearly lose games. Every step is checked by `economy.py`.
+6. **Abilities.** Grow one order per common pair of first two finished abilities and keep the one
+   that most complete games follow closely.
+7. **Validity.** Placebo test, split-half agreement, agreement with the API's own item WPA, a test
+   on the last fifth of the window, and how items with each label did there. Results are shown on
+   the page, good or bad.
+
+An item's number means "buying it now, against other buys at that price". For an item everybody
+ends up owning, that is about timing, not about whether the item is good. Say so where it is shown.
 
 Never rank by raw win rate: it mostly measures who was already ahead.
 
@@ -100,7 +108,9 @@ Never rank by raw win rate: it mostly measures who was already ahead.
   `net_worth_at_buy`: early purchases get a later value.
 - **"No matches" is a 404.** The API answers an empty query with an error status.
 - **One game, many purchases.** They share one result, so never treat them as separate evidence:
-  cluster errors, and keep a player's other purchases out of the comparison group.
+  cluster errors by player.
+- **No peeking ahead.** Choose comparison purchases only by what is known at that second (item not
+  owned yet). Dropping players who buy the item a minute later made every popular item look good.
 - **Game length is an outcome.** Never filter or adjust by final duration or final net worth.
 
 ## Conventions

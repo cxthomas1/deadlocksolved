@@ -99,11 +99,11 @@ const clock=s=>s==null?'long games only':Math.floor(s/60)+':'+String(Math.round(
 const sg=(x,d=1)=>{const r=Number(x).toFixed(d);return(r==0?(0).toFixed(d):x>0?'+'+r:'−'+r.slice(1))};
 const day=t=>new Date(t*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
 const item=i=>D.items[i],abil=i=>D.abilities[i]||{n:'?'};
-const it=i=>`<span class="it ${item(i).s}">${esc(item(i).n)}</span>`,list=(a,f=it)=>a.map(f).join(', ');
+const it=(i,end='')=>`<span class="it ${item(i).s}">${esc(item(i).n)}${end}</span>`,list=a=>a.map((i,k)=>it(i,k<a.length-1?',':'')).join(' ');
 const icon=(k,x,t)=>x.at?`<span class="i-${k}" aria-hidden="true" style="background-position:${x.at}"></span>`:`<span aria-hidden="true">${esc(t[0])}</span>`;
 const pic=i=>`<span class="pic">${icon('item',item(i),item(i).n)}</span>`;
 const face=h=>`<span class="face" style="--c:${esc(h.color)}">${icon('face',h,h.name)}</span>`;
-const V={'clearly helps':['g','▲ clearly helps'],'leans good':['gl','△ leans good'],'too close to call':['z','= too close to call'],'leans worse':['bl','▽ leans worse'],'clearly worse':['b','▼ clearly worse'],'standard pick':['z','● nearly everyone buys it'],'not enough data':['z','? not enough data'],'checks disagree':['z','⇄ checks disagree']};
+const V={'clearly helps':['g','▲ clearly helps'],'leans good':['gl','△ leans good'],'too close to call':['z','= too close to call'],'leans worse':['bl','▽ leans worse'],'clearly worse':['b','▼ clearly worse'],'standard pick':['z','● nearly everyone does this'],'not enough data':['z','? not enough data'],'checks disagree':['z','⇄ checks disagree']};
 const verdict=(e,t)=>e?`<span class="v ${V[e.verdict][0]}">${t||V[e.verdict][1]}</span>`:`<span class="v z">${V['not enough data'][1]}</span>`;
 const range=e=>`${sg(e.mean-1.96*e.sd)} to ${sg(e.mean+1.96*e.sd)}`;
 const ci=(e,m=6,wide='')=>{if(!e)return'';const c=V[e.verdict][0],p=x=>wide?100*Math.max(0,Math.min(1,x/m)):50+50*Math.max(-1,Math.min(1,x/m)),a=p(e.mean-1.96*e.sd),b=p(e.mean+1.96*e.sd);
@@ -156,7 +156,7 @@ function sales(s){
  ${b.length?`<h3 style="margin-top:18px">Other items that players sell</h3>${table(b,r=>`<tr><td>${it(r.item)}</td><td>${pc(r.share)} of ${n0(r.n)}</td><td>${clock(r.time)}</td><td>${r.for.length?list(r.for):'<span class="dim">no clear pattern</span>'}</td></tr>`,['Item','Owners who sell it','Around','Usually for'])}`:''}`}
 
 function openings(s){const o=s.openings.filter(o=>o.share>=.03||o.ours);
- return`<h2>Other ways to start</h2><p>The first two items players buy, with how the lane and the game went compared with all other starts.</p><table class="stack"><thead><tr><th>Buy</th><th>Players</th><th>Souls at 9:00 vs other starts</th><th>Win rate vs other starts</th></tr></thead><tbody>${o.map(o=>`<tr><td>${o.items.map(it).join(' then ')} ${o.ours?'<span class="tag off">this order</span>':''}</td><td>${pc(o.share)} (${n0(o.n)})</td><td>${o.souls9&&o.souls9.verdict!='not enough data'?`<span class="v ${V[o.souls9.verdict][0]}">${sg(o.souls9.mean,0)}</span> <span class="dim small">(${sg(o.souls9.mean-1.96*o.souls9.sd,0)} to ${sg(o.souls9.mean+1.96*o.souls9.sd,0)})</span>`:verdict()}</td><td>${full(o.effect)}</td></tr>`).join('')}</tbody></table>`}
+ return`<h2>Other ways to start</h2><p>The first two items players buy, with how the lane and the game went compared with all other starts.</p><table class="stack"><thead><tr><th>Buy</th><th>Players</th><th>Souls at 9:00 vs other starts</th><th>Win rate vs other starts</th></tr></thead><tbody>${o.map(o=>`<tr><td>${o.items.map(i=>it(i)).join(' then ')} ${o.ours?'<span class="tag off">this order</span>':''}</td><td>${pc(o.share)} (${n0(o.n)})</td><td>${o.souls9&&o.souls9.verdict!='not enough data'?`<span class="v ${V[o.souls9.verdict][0]}">${sg(o.souls9.mean,0)}</span> <span class="dim small">(${sg(o.souls9.mean-1.96*o.souls9.sd,0)} to ${sg(o.souls9.mean+1.96*o.souls9.sd,0)})</span>`:verdict()}</td><td>${full(o.effect)}</td></tr>`).join('')}</tbody></table>`}
 
 const fold=(t,body)=>`<details ${matchMedia('(max-width:700px)').matches?'':'open'}><summary>${t}</summary>${body}</details>`;
 function situational(s){
@@ -176,7 +176,7 @@ const start=h=>h.recommended>0||h.styles.slice(1).every(x=>eff(x)&&eff(x).verdic
 function why(h,k){
  const s=h.styles[k],pop=h.styles[0],best=h.styles[h.recommended],e=eff(s),same=e&&`Comparing only the same players’ games with each other gives ${sg(e.within)} ± ${(1.96*e.within_se).toFixed(1)}.`;
  if(h.styles.length<2)return'Oracle players build this hero one way: no other build was both stable and different enough to show.';
- if(!k)return`This is the most played build, in ${pc(s.share)} of games. ${h.recommended?`<a href="${link(h,h.recommended)}">${esc(best.name)}</a> wins clearly more often.`:start(h)?'The others win clearly less often.':'No other build is clearly better.'}`;
+ if(!k)return`This is the most played build, in ${pc(s.share)} of games. ${h.recommended?`<a href="${link(h,h.recommended)}">${esc(best.name)}</a> wins clearly more often.`:start(h)?(h.styles.length>2?'The others win clearly less often.':'The other one wins clearly less often.'):'No other build is clearly better.'}`;
  if(!e)return`There is not enough data to compare it with the most played build, ${esc(pop.name)}.`;
  const x=`<b>${Math.abs(e.mean).toFixed(1)} points</b>`,r=`(95% range ${range(e)})`,o=esc(pop.name);
  return{'clearly helps':`This build wins ${x} more than the most played one, ${o} ${r}. ${same}${k!=h.recommended?` <a href="${link(h,h.recommended)}">${esc(best.name)}</a> does better still.`:''}`,
