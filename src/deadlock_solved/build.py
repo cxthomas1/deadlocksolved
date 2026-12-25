@@ -19,8 +19,16 @@ from .effects import Effects, contrast, estimate, selection_sd, settle, shrink, 
 from .hero import HeroGames, ItemIndex
 from .http import ApiError
 from .model import NEVER
-from .path import PathBuilder, overlap, rarest_pair
-from .styles import LANDMARK, by_size, describe, early_build, find_styles, name_styles
+from .path import PathBuilder, least_combined, overlap
+from .styles import (
+    LANDMARK,
+    by_size,
+    describe,
+    early_build,
+    find_styles,
+    held_at_end,
+    name_styles,
+)
 
 log = logging.getLogger(__name__)
 WORKERS = 4
@@ -94,6 +102,7 @@ def _effects_pass(hid: int) -> dict:
         "train": [],
         "test": [],
         "style_train": _over_popular(g.subset(train), label[train], count),
+        "style_train_at_10": _over_popular(g.subset(train), label[train], count, 600),
     }
     for i in range(count):
         mine = g.subset(label == i)
@@ -143,22 +152,32 @@ def _over_popular(g: HeroGames, label, count: int, t: int = 0) -> list[dict | No
     return out
 
 
-def _disagree(e: dict) -> bool:
-    """The plain comparison of all players clearly points the other way."""
-    return e["mean"] * e["plain"] < 0 and abs(e["plain"]) > 1.96 * e["plain_se"]
+def _cross_check(start: list[dict | None], at_10: list[dict | None]) -> None:
+    """Take back a "clearly" that a second look at the same style does not support.
+
+    * players: the plain comparison of all players clearly points the other way.
+    * state: a gain that is no longer clear once the match state at 10:00 is held
+      fixed too may come from winning players drifting into the style.
+    """
+    for a, b in zip(start, at_10, strict=True):
+        e = a.get("effect") if a else None
+        if not e or not e["verdict"].startswith("clearly"):
+            continue
+        later = b.get("effect") if b else None
+        if e["mean"] * e["plain"] < 0 and abs(e["plain"]) > 1.96 * e["plain_se"]:
+            e["verdict"], e["why"] = "checks disagree", "players"
+        elif e["mean"] > 0 and not (later and later["verdict"] == "clearly helps"):
+            e["verdict"], e["why"] = "checks disagree", "state"
+            e["at_10"] = later and {k: later[k] for k in ("mean", "sd")}
 
 
 def _best_style(over_popular: list[dict | None]) -> int:
-    """The style to show first: the most played one unless another clearly beats it.
-
-    Clearly means both ways of looking agree: the settled estimate is above zero, and
-    the plain comparison of all players does not clearly say the opposite.
-    """
-    good = []
-    for i, r in enumerate(over_popular):
-        e = r.get("effect") if r else None
-        if e and e["verdict"] == "clearly helps" and not _disagree(e):
-            good.append((e["mean"], i))
+    """The style to show first: the most played one unless another clearly beats it."""
+    good = [
+        (r["effect"]["mean"], i)
+        for i, r in enumerate(over_popular)
+        if r and r.get("effect") and r["effect"]["verdict"] == "clearly helps"
+    ]
     return max(good)[1] if good else 0
 
 
@@ -199,7 +218,7 @@ def _held_out(g: HeroGames, steps, rival=None) -> list[dict | None]:
     The unit is the closest tenth of players against the typical one, in points of
     win rate at each soul landmark, adjusted for win probability and own state at
     that moment and for who plays that way. With a `rival` build, similarity to
-    that one is held fixed.
+    that one is held fixed, and the unit is what then still sets players apart.
     """
     out = []
     for mark in LANDMARKS:
@@ -211,16 +230,17 @@ def _held_out(g: HeroGames, steps, rival=None) -> list[dict | None]:
         logit = g.b_logit[rows]
         y = g.won[p] - 1 / (1 + np.exp(-logit))
         base = [np.ones(len(p)), logit, g.b_share[rows], g.skill[p] / 6, g.b_t[rows] / 600]
-        top = sim[sim >= np.quantile(sim, 0.9)].mean()
-        unit = max(top - np.median(sim), 0.02)
+        free = sim
         if rival is not None:
-            other = _similarity(g, rival, mark)[1]
-            if np.abs(other - sim).max() < 1e-9:
-                out.append(None)
-                continue
-            base.append(other / unit)
+            base.append(_similarity(g, rival, mark)[1])
+            x = np.column_stack(base)
+            free = sim - x @ np.linalg.lstsq(x, sim, rcond=None)[0]
+        unit = free[free >= np.quantile(free, 0.9)].mean() - np.median(free)
+        if unit < 0.03:  # the two builds hardly differ here
+            out.append(None)
+            continue
         c = contrast(y, sim / unit, g.account[p], base=np.column_stack(base))
-        out.append({**vars(c), "typical": float(np.median(sim)), "closest": float(top)})
+        out.append({**vars(c), "typical": float(np.median(sim)), "unit": float(unit)})
     return out
 
 
@@ -274,19 +294,24 @@ def _num(x, digits=2):
     return None if not np.isfinite(x) else round(float(x), digits)
 
 
-def _confidence(games: int, steps, end: float, pair: int) -> tuple[str, dict]:
+def _confidence(g: HeroGames, steps, end: float) -> tuple[str, dict]:
     """How well the build is backed up to the end of a typical game, and by what."""
     early = [s for s in steps if s.result.total_needed <= end]
     similar = [s.similar for s in early]
+    held = [g.index.pos[h] for h in early[-1].result.held]
+    together, lift, pair, fewest = least_combined(g, held)
     support = {
         "similar": int(np.median(similar)),
         "least_similar": int(min(similar)),
         "least_item": early[int(np.argmin(similar))].item,
-        "pair": pair,
+        "pair": together,
+        "pair_lift": round(lift, 2),
+        "pair_items": pair,
+        "fewest_together": fewest,
     }
-    if games >= 5000 and np.median(similar) >= 400 and min(similar) >= 150 and pair >= 100:
+    if g.n >= 5000 and np.median(similar) >= 400 and min(similar) >= 150 and fewest >= 100:
         return "high", support
-    ok = np.median(similar) >= 150 and min(similar) >= 50 and pair >= 25
+    ok = np.median(similar) >= 150 and min(similar) >= 50 and fewest >= 25
     return "medium" if ok else "low", support
 
 
@@ -314,12 +339,13 @@ def _build_pass(args) -> dict:
     by_phase = [_by_phase(info["all"][i], posts[i]) for i in range(count)]
     builders = [PathBuilder(g, mean, sd) for g, (mean, sd, _) in zip(games, by_phase, strict=True)]
     paths = [b.build() if b.g.n >= MIN_STYLE_GAMES else [] for b in builders]
-    spends = [s["spend"] for s in info["styles"]]
-    names, signature = name_styles(spends, own, [[s.item for s in p] for p in paths], ix)
+    late = [held_at_end(g, 0.95 * b.final_median) for g, b in zip(games, builders, strict=True)]
+    names, signature = name_styles(late, own, [[s.item for s in p] for p in paths], ix)
     styles = []
     for i, (g, b, steps) in enumerate(zip(games, builders, paths, strict=True)):
         row = {
             **info["styles"][i],
+            "late": late[i],
             "name": names[i],
             "signature": [int(ix.ids[k]) for k in signature[i]],
             "games": g.n,
@@ -397,6 +423,7 @@ def _style_page(g, builder, steps, eff, by_phase, rate, info, counters) -> dict:
             "sell": [sale(k) for k in s.sell],
             "from": [x.id for x in s.result.merged],
             "skips": [ids[k] for k in s.parts],
+            "becomes": [{"item": ids[k], "share": round(r, 3)} for k, r in s.becomes],
             "share": round(min(s.share, 1), 3),
             "similar": s.similar,
             "rate": round(float(rate[s.item]), 3),
@@ -417,20 +444,16 @@ def _style_page(g, builder, steps, eff, by_phase, rate, info, counters) -> dict:
         }
         for s in steps
     ]
-    pair_n, lift, pair = rarest_pair(g, [ix.pos[h] for h in steps[-1].result.held])
-    confidence, support = _confidence(g.n, steps, builder.final_median, pair_n)
+    confidence, support = _confidence(g, steps, builder.final_median)
     support["least_item"] = ids[support["least_item"]]
-    support["pair_items"] = [ids[k] for k in pair] if pair else []
-    support["pair_lift"] = round(lift, 2)
+    support["pair_items"] = [ids[k] for k in support["pair_items"]]
 
     in_path = {s.item for s in steps}
     sells = {k for s in steps for k in s.sell}
     other = []
     for k in map(int, np.argsort(-rate)):
-        built = any(ix.contains[p, k] for p in in_path)
-        if k in in_path or rate[k] < 0.03 or (built and rate[k] < 0.5):
-            continue
-        if rate[k] >= 0.12 or k in info["triggers"]:
+        part = any(ix.contains[p, k] for p in in_path)
+        if k not in in_path and not part and rate[k] >= 0.12:
             phase = 0 if np.nan_to_num(eff[0].buys[k]) > np.nan_to_num(eff[1].buys[k]) else 1
             when = eff[phase].when[k]
             other.append(
@@ -477,7 +500,7 @@ def _style_page(g, builder, steps, eff, by_phase, rate, info, counters) -> dict:
                 "effect": counters.get(k),
             }
             for k in sorted(info["triggers"], key=lambda k: -rate[k])
-            if rate[k] >= 0.03
+            if rate[k] >= 0.05
         ],
     }
 
@@ -574,7 +597,7 @@ def _pool(rows: list[dict | None]) -> dict | None:
     if not rows:
         return None
     out = {"n": len(rows)}
-    for key in ("typical", "closest"):
+    for key in ("typical", "unit"):
         if key in rows[0]:
             out[key] = float(np.mean([r[key] for r in rows]))
     for part in ("plain", "within"):
@@ -624,16 +647,16 @@ def _placebo_z(results) -> np.ndarray:
     return z[np.isfinite(z)]
 
 
-def _same_at_10(styles) -> dict | None:
+def _same_at_10(start: list[dict | None], later: list[dict | None]) -> dict | None:
     """Do style gaps survive holding the match state at 10:00 fixed?
 
     If a style only looked good because winning players drift into it, they would not.
     """
-    pairs = []
-    for s in styles:
-        start, later = s.get("over_popular"), s.pop("over_popular_at_10", None)
-        if start and later and "contrast" in start and "contrast" in later:
-            pairs.append((start["contrast"]["plain"], later["contrast"]["plain"]))
+    pairs = [
+        (a["contrast"]["plain"], b["contrast"]["plain"])
+        for a, b in zip(start, later, strict=True)
+        if a and b and "contrast" in a and "contrast" in b
+    ]
     if len(pairs) < 5:
         return None
     a, b = np.array(pairs).T
@@ -641,28 +664,34 @@ def _same_at_10(styles) -> dict | None:
     return {"n": len(a), "correlation": r, "mean_change": float(np.abs(a - b).mean())}
 
 
-def _labels_later(results, train_posts) -> dict:
-    """What items rated on the first 80% of games did in the last 20%, by rating."""
+def _labels_later(results, train_posts, spread) -> dict:
+    """What items rated on the first 80% of games did in the last 20%, by rating.
+
+    Scored with the same kind of estimate as the rating itself (`settled`), and with
+    the same-player part alone. The plain effect would still contain player quality.
+    """
     seen: dict[str, list] = {}
     for r in results:
         for i, post in enumerate(train_posts[r["hero"]]):
             for phase in (0, 1):
                 then, later, p = r["train"][i][phase], r["test"][i][phase], post[phase]
-                ok = np.isfinite(later.plain) & (later.plain_se > 0) & (then.buys >= MIN_BUYS)
+                est, se = later.settled(spread[phase]["selection"])
+                ok = np.isfinite(est) & (se > 0) & (then.buys >= MIN_BUYS)
                 for k in np.flatnonzero(ok):
                     verdict = _verdict(p["mean"][k], p["sd"][k], then.buys[k])
-                    seen.setdefault(verdict, []).append(
-                        (later.plain[k], later.plain_se[k], p["mean"][k])
-                    )
+                    row = p["mean"][k], est[k], se[k], later.within[k], later.within_se[k]
+                    seen.setdefault(verdict, []).append(row)
     out = {}
     for verdict, rows in seen.items():
-        est, se, promised = np.array(rows, float).T
-        w = 1 / se**2
+        promised, est, se, within, within_se = np.array(rows, float).T
+        w, v = 1 / se**2, 1 / within_se**2
         out[verdict] = {
             "n": len(rows),
             "promised": float(np.average(promised, weights=w)),
             "later": float(np.average(est, weights=w)),
             "later_se": float(w.sum() ** -0.5),
+            "within": float(np.average(within, weights=v)),
+            "within_se": float(v.sum() ** -0.5),
         }
     return out
 
@@ -689,6 +718,7 @@ def _checks(results, validated, spread, facts, agreement) -> dict:
             f"{name}, inside a style": _pool([s[name][i] for v in validated for s in v["inside"]])
             for name in ("ours", "popular", "ours beyond popular")
         }
+    held["picked in training"] = [v["hero"] for v in validated if v["pick over popular"]]
     held["recommended style"] = {
         name: _pool([v[key]["contrast"] for v in validated if v[key] and "contrast" in v[key]])
         for name, key in (("over others", "pick"), ("over popular", "pick over popular"))
@@ -700,9 +730,6 @@ def _checks(results, validated, spread, facts, agreement) -> dict:
         "raw_vs_before_correlation": _weighted_corr(raw[seen], before[seen], n[seen]),
         "raw_spread": float(np.sqrt(np.cov(raw[seen], aweights=n[seen]))),
         "plain_vs_within_correlation": _weighted_corr(plain[seen], within[seen], n[seen]),
-        "plain_vs_within_slope": float(
-            np.polyfit(plain[seen], within[seen], 1, w=np.sqrt(n[seen]))[0]
-        ),
         "effect_spread": spread,
         "held_out": held,
         "api_wpa": agreement,
@@ -730,9 +757,12 @@ def run(work: Path, assets: Assets, facts: dict, client, out: Path) -> dict:
         # our errors are too small, so widen them by that much.
         inflate = max(1.0, float(_placebo_z(results).std()))
         posts, spread = _posteriors(results, "all", inflate)
-        train_posts, _ = _posteriors(results, "train", inflate)
+        train_posts, train_spread = _posteriors(results, "train", inflate)
         counters, counter_facts = _counter_effects(results, inflate)
-        _settle_family([row for r in results for row in r["style_train"]], shares=False)
+        for kind in ("style_train", "style_train_at_10"):
+            _settle_family([row for r in results for row in r[kind]], shares=False)
+        for r in results:
+            _cross_check(r["style_train"], r["style_train_at_10"])
         builds = pool.map(
             _build_pass, [(r["hero"], r, posts[r["hero"]], counters[r["hero"]]) for r in results]
         )
@@ -750,8 +780,9 @@ def run(work: Path, assets: Assets, facts: dict, client, out: Path) -> dict:
         )
         builds, validated = list(builds), list(validated)
     styles = [s for b in builds for s in b["styles"]]
-    at_10 = _same_at_10(styles)
     gaps = [s["over_popular"] for s in styles]
+    gaps_at_10 = [s.pop("over_popular_at_10") for s in styles]
+    at_10 = _same_at_10(gaps, gaps_at_10)
     openings = [o for s in styles for o in s.get("openings", [])]
     lane = [
         {"contrast": o.pop("souls"), "n": o["n"], "share": o["share"], "opening": o}
@@ -769,10 +800,8 @@ def run(work: Path, assets: Assets, facts: dict, client, out: Path) -> dict:
             [r for s in styles for rows in s.get("imbues", {}).values() for r in rows]
         ),
     }
-    for r in gaps:
-        e = r.get("effect") if r else None
-        if e and e["verdict"].startswith("clearly") and _disagree(e):
-            e["verdict"] = "checks disagree"
+    _settle_family(gaps_at_10, shares=False)
+    _cross_check(gaps, gaps_at_10)
     for r in lane:
         if e := r.get("effect"):  # back to souls
             r["opening"]["souls9"] = {k: e[k] * 10 if k in ("mean", "sd") else e[k] for k in e}
@@ -782,7 +811,7 @@ def run(work: Path, assets: Assets, facts: dict, client, out: Path) -> dict:
     checks["families"], checks["error_inflation"] = families, inflate
     checks["styles_given_10_minutes"] = at_10
     checks["counters"] = counter_facts
-    checks["labels_later"] = _labels_later(results, train_posts)
+    checks["labels_later"] = _labels_later(results, train_posts, train_spread)
     out.mkdir(parents=True, exist_ok=True)
     for b in builds:
         b["recommended"] = _best_style([s["over_popular"] for s in b["styles"]])

@@ -32,6 +32,8 @@ STAPLE = 0.60  # ... unless this many of the style own it
 EARLY, LATE = 0.10, 0.75  # share of an item's owners who have it at this spend
 RARE = 0.40  # an item fewer own is left out once it is late
 CLASH = 0.5  # two items owned together less than half as often as by chance
+SEEN = 0.10  # ... and at least this many who get this far must own it
+DEAD_END = 0.8  # leave out a component we never upgrade if this many of its buyers do
 KEEP_WORSE = 0.65  # an item that clearly loses games stays only if this many own it
 
 FIRST = 0.65  # buy j before k if this many of those who own both did so
@@ -44,12 +46,14 @@ class PathStep:
     sell: list[int]
     slots: int  # open item slots, from the Walkers similar players had destroyed
     phase: int  # 0 = lane estimate, 1 = later estimate
-    share: float  # of similar players who bought it within the next few purchases
+    share: float  # of the `similar` players, who bought it within their next few purchases
     similar: int  # players whose inventory really resembled ours here
     alternatives: list[dict] = field(default_factory=list)
     ahead_of: int | None = None  # the more common next buy that this one was put before
     ahead_share: float = 0.0  # of those who own both, how many bought this one first
     parts: list[int] = field(default_factory=list)  # usual components this path skips
+    # never upgraded here though most do: what it becomes, and for how many of its owners
+    becomes: list[tuple[int, float]] = field(default_factory=list)
     result: StepResult | None = None
 
 
@@ -85,6 +89,7 @@ class PathBuilder:
         self._first_share: dict[int, np.ndarray] = {}
         self._set_windows()
         self._set_clashes()
+        self.banned = np.zeros(len(self.ix), bool)
         end = g.nw.max(1)
         self.final_median = float(np.median(end))
         self.cap = float(np.quantile(end, 0.8))
@@ -209,17 +214,41 @@ class PathBuilder:
         owners = np.maximum(np.bincount(self.g.b_item, minlength=n), 1)
         self._sold_rate = np.bincount(self.g.b_item[sold], minlength=n) / owners
 
-        planned = np.zeros(n, bool)
-        for step in self._grow(None):
-            planned[step.item] = True
-            planned |= self._parts(step.item)
-        steps = self._grow(planned)
-        self._check(steps)
+        while True:
+            planned = np.zeros(n, bool)
+            for step in self._grow(None):
+                planned[step.item] = True
+                planned |= self._parts(step.item)
+            steps = self._grow(planned)
+            self._check(steps)
+            dead = self._dead_ends(steps)
+            for step in dead:  # what almost everybody buys stays, with a note
+                k = step.item
+                if self.has_rate[k] >= STAPLE:
+                    ups = np.flatnonzero(self.ix.contains[:, k])
+                    into = [(int(u), float(self.has[self.has[:, k], u].mean())) for u in ups]
+                    step.becomes = sorted([x for x in into if x[1] >= 0.1], key=lambda x: -x[1])[:2]
+            dead = [step.item for step in dead if self.has_rate[step.item] < STAPLE]
+            if not dead:
+                break
+            self.banned[dead] = True
         had: set[int] = set()
         for step in steps:
             had.add(step.item)
             step.parts = [int(c) for c in np.flatnonzero(self._parts(step.item)) if c not in had]
         return steps
+
+    def _dead_ends(self, steps: list[PathStep]) -> list[PathStep]:
+        """Components never upgraded here, though most who buy them then do upgrade."""
+        g, left = self.g, {self.ix.pos[h] for h in steps[-1].result.held} if steps else set()
+        out = []
+        for s in steps:
+            if s.item in left and self.ix.contains[:, s.item].any():
+                near = np.abs(g.b_spent - s.result.total_needed) < 0.25 * s.result.total_needed
+                merged = g.b_merged[near & (g.b_item == s.item)]
+                if len(merged) >= 30 and merged.mean() >= DEAD_END:
+                    out.append(s)
+        return out
 
     def _grow(self, planned: np.ndarray | None) -> list[PathStep]:
         g, ix = self.g, self.ix
@@ -231,13 +260,16 @@ class PathBuilder:
             players, e, now, theirs, sim, weight, usual = self._neighbours(held, spent)
             if len(players) < 100:
                 break
-            score = np.zeros(len(ix))
-            soon = np.zeros(len(ix))
+            score, soon, near = (np.zeros(len(ix)) for _ in range(3))
+            close_by = sim >= 0.6 if held.any() else np.ones(len(players), bool)
             for r in range(LOOKAHEAD):
                 nxt = e + 1 + r
                 ok = nxt <= self.last[players]
-                np.add.at(score, g.b_item[nxt[ok]], weight[ok] * DISCOUNT**r)
-                np.add.at(soon, g.b_item[nxt[ok]], weight[ok])
+                k, w = g.b_item[nxt[ok]], weight[ok]
+                np.add.at(score, k, w * DISCOUNT**r)
+                np.add.at(soon, k, w)
+                np.add.at(near, k, close_by[ok])
+            near /= max(1, close_by.sum())
             # Players who lack a staple as we do are mostly those who never buy it,
             # so what everybody else already has must count too.
             score = score / weight.sum() + CATCH_UP * usual
@@ -256,16 +288,23 @@ class PathBuilder:
             for k in np.flatnonzero(ix.active & ~blocked):
                 if (actives & ~ix.contains[k]).sum() >= MAX_ACTIVES:
                     blocked[k] = True
-            blocked |= worse | self.clash[held].any(0)
+            blocked |= worse | self.clash[held].any(0) | self.banned
             blocked |= after < self.opens
-            thin = ((soon < FLOOR) & (self.has_rate < STAPLE)) | (after > self.closes)
+            late = (after > self.closes) & ~(ix.contains & held).any(1)
+            # How many of all players of this style who got this far ever own it?
+            reached = g.b_spent[self.last] >= spent
+            seen = self.has[reached].mean(0)
+            # Not an uncommon item that rules out a more common one still to come.
+            rival = np.where(blocked | held, 0, self.has_rate)
+            blocked |= (self.has_rate < RARE) & (self.clash & (rival > self.has_rate[:, None])).any(
+                1
+            )
+            blocked |= seen < SEEN
+            thin = ((soon < FLOOR) & (self.has_rate < STAPLE)) | late
             if (blocked | thin | (score <= 0)).all() and spent < self.final_median:
                 thin = soon < FLOOR / 2  # players part ways here: take the most common way
             score[blocked | thin] = 0
-            # Similar players are few late on, so also ask how many of all players
-            # of this style who got this far ever own the item.
-            reached = g.b_spent[self.last] >= spent
-            score *= (self.has[reached].mean(0)) ** self.mainstream
+            score *= seen**self.mainstream  # similar players are few late on
             if score.max() <= 0:
                 break
             close = score >= CLOSE * score.max()
@@ -299,10 +338,10 @@ class PathBuilder:
                     sell=sell,
                     slots=slots,
                     phase=int(phase[k]),
-                    share=float(soon[k]),
-                    similar=int((sim >= 0.6).sum()) if held.any() else len(players),
+                    share=float(near[k]),
+                    similar=int(close_by.sum()),
                     alternatives=[
-                        {"item": o, "share": float(soon[o]), "phase": int(phase[o])}
+                        {"item": o, "share": float(near[o]), "phase": int(phase[o])}
                         for o in others[:3]
                     ],
                     ahead_of=ahead_of,
@@ -330,20 +369,22 @@ class PathBuilder:
                 raise RuntimeError(f"illegal build step {r.item.name}: {r.problems}")
 
 
-def rarest_pair(g: HeroGames, final: list[int]) -> tuple[int, float, tuple[int, int] | None]:
-    """The two final items owned together least often compared with chance.
+def least_combined(g: HeroGames, items: list[int]) -> tuple[int, float, list[int], int]:
+    """Do these items go together? The pair owned together least, compared with chance.
 
-    Returns joint owners, joint owners relative to chance, and the pair.
+    Returns its joint owners, those relative to chance, the pair, and the smallest
+    number of joint owners of any pair.
     """
-    if len(final) < 2:
-        return 0, 1.0, None
-    owned = (g.bought_at[:, final] < NEVER).astype(np.float32)
+    if len(items) < 2:
+        return g.n, 1.0, [], g.n
+    owned = (g.bought_at[:, items] < NEVER).astype(np.float32)
     both = owned.T @ owned
     rate = owned.mean(0)
     lift = both / np.maximum(g.n * np.outer(rate, rate), 1e-9)
     np.fill_diagonal(lift, np.inf)
     a, b = np.unravel_index(np.argmin(lift), lift.shape)
-    return int(both[a, b]), float(lift[a, b]), (final[a], final[b])
+    fewest = int(both[~np.eye(len(items), dtype=bool)].min())
+    return int(both[a, b]), float(lift[a, b]), [items[a], items[b]], fewest
 
 
 def overlap(a: list[PathStep], b: list[PathStep], index, souls: float) -> float:

@@ -73,20 +73,23 @@ of win rate, so ranking by effect alone picks noise and drops items every strong
    bought.
 2. **Item effect.** A purchase is compared with other purchases for the same souls (after component
    credit) by the same hero, at about the same time and win probability, by players who did not
-   already own the item. Errors are clustered by player account.
+   already own the item. Each draw holds one purchase per game, time window and price, since
+   purchases of one game share its result. Errors are clustered by player account.
 3. **Item or player?** Some builds are simply played by better players. Every comparison is split
    into a same-player part and a between-player part. The two are weighed by how much they disagree
    over all items (`selection_sd`, `settle`), then shrunk toward the item's all-hero value.
 4. **Styles.** Players are grouped by what their first 16k souls bought. A split needs stable
-   groups of at least 10%, and groups whose full builds end up alike are merged. Styles are
-   compared with the most played one, which stays first unless another clearly beats it.
+   groups of at least 10%, and groups whose full builds end up alike are merged. Names describe
+   the finished inventory. The most played style stays first unless another clearly beats it,
+   also with the match state at 10:00 held fixed (otherwise "checks disagree").
 5. **Path.** At each step, look at real players of that style holding nearly the same items at the
    same spend, and see what they bought next. The adjusted effect breaks close calls. A second pass
    puts the chosen items in the order players buy them. The rules at the top of `path.py` keep out
    items that few similar players buy, that come too early or late, that players avoid owning
-   together, or that clearly lose games. Every step is checked by `economy.py`.
-6. **Abilities.** Grow one order per common pair of first two finished abilities and keep the one
-   that most complete games follow closely.
+   together, that clearly lose games, or that are components most buyers upgrade but this
+   order never does. Every step is checked by `economy.py`.
+6. **Abilities.** Candidates are the common complete orders plus one grown per common pair of
+   first two finished abilities. Keep the one most games follow; exactly counts more than closely.
 7. **Validity.** Placebo test, split-half agreement, agreement with the API's own item WPA, a test
    on the last fifth of the window, and how items with each label did there. Results are shown on
    the page, good or bad.

@@ -33,6 +33,7 @@ W_CELLS = 8
 MIN_BUYS = 100  # below this no estimate is even attempted
 CONTROLS = 6  # compare with at most this many other purchases per purchase ...
 MIN_CONTROLS = 30_000  # ... or this many, whichever is more
+DRAWS = 2  # times one purchase per game, time and price is drawn
 LANE_END = 600  # the same item can be worth more or less after the lane
 
 
@@ -161,7 +162,27 @@ def _residual(g: HeroGames, rows, y):
     return r - x @ beta, w
 
 
-def estimate(g: HeroGames, phase=None, permute=None, seed=0, facing=None) -> Effects:
+def _one_per_game(place, group, draws: int, rng) -> tuple[np.ndarray, np.ndarray]:
+    """Rows to compare, such that a draw holds one purchase per game, time and price.
+
+    Several purchases of one game share its result. Set against each other they only
+    say "no difference", which would hide real effects from the same-player estimate.
+    Each draw takes the next purchase in turn, so together they use most of the data.
+    """
+    key = place.astype(np.int64) * (len(PRICE_EDGES) + 1) + group
+    order = np.argsort(key, kind="stable")
+    key = key[order]
+    first = np.flatnonzero(np.append(True, key[1:] != key[:-1]))
+    size = np.diff(np.append(first, len(key)))
+    pick = np.concatenate([order[first + j % size] for j in range(draws)])
+    draw = np.repeat(np.arange(draws), len(first))
+    # Random order inside a price group, so that any slice of it is a random sample.
+    mix = rng.permutation(len(pick))
+    mix = mix[np.argsort(group[pick][mix], kind="stable")]
+    return pick[mix], draw[mix]
+
+
+def estimate(g: HeroGames, phase=None, permute=None, seed=0, facing=None, draws=DRAWS) -> Effects:
     """Effects for one hero and style; phase 0 = lane, 1 = later, None = all.
 
     `permute` is a random generator that shuffles item labels inside each
@@ -180,7 +201,6 @@ def estimate(g: HeroGames, phase=None, permute=None, seed=0, facing=None) -> Eff
     rows = np.arange(len(g.b_item))
     if phase is not None:
         rows = rows[(g.b_t >= LANE_END) == (phase == 1)]
-    # In random order, so that any slice of a price group is a random sample of it.
     rows = rng.permutation(rows)
     group = np.searchsorted(PRICE_EDGES, g.b_price[rows], side="right") - 1
     order = np.argsort(group, kind="stable")
@@ -208,20 +228,27 @@ def estimate(g: HeroGames, phase=None, permute=None, seed=0, facing=None) -> Eff
         shuffled = np.lexsort((permute.random(len(rows)), cell))
         real, item = item, np.empty_like(item)
         item[by_cell] = real[shuffled]
+    out.buys = np.bincount(item, minlength=k_items)
+    for k in np.flatnonzero(out.buys >= MIN_BUYS):
+        buy = np.flatnonzero(item == k)
+        out.raw[k] = 100 * y[buy].mean()
+        out.before[k] = 100 * w[buy].mean()
+        out.lead[k] = np.median(g.b_lead[rows[buy]])
+        out.when[k] = np.median(t[buy])
+
+    pick, draw = _one_per_game(player * len(TIME_EDGES) + window, group, draws, rng)
+    item, player, account, window = (v[pick] for v in (item, player, account, window))
+    group, cell, r, t = (v[pick] for v in (group, cell, r, t))
+    start = np.searchsorted(group, np.arange(len(PRICE_EDGES) + 1))
     owned = g.owned_or_built_at
-    habit = account * len(TIME_EDGES) + window
+    habit = (account * len(TIME_EDGES) + window) * draws + draw
     by_item = np.argsort(item, kind="stable")
     first = np.searchsorted(item[by_item], np.arange(k_items + 1))
     for k in range(k_items):
         buy = by_item[first[k] : first[k + 1]]
         n = len(buy)
-        out.buys[k] = n
-        if n < MIN_BUYS:
+        if out.buys[k] < MIN_BUYS:
             continue
-        out.raw[k] = 100 * y[buy].mean()
-        out.before[k] = 100 * w[buy].mean()
-        out.lead[k] = np.median(g.b_lead[rows[buy]])
-        out.when[k] = np.median(t[buy])
         pools = []
         for p, paid in enumerate(np.bincount(group[buy], minlength=len(PRICE_EDGES))):
             if paid:
@@ -248,7 +275,8 @@ def estimate(g: HeroGames, phase=None, permute=None, seed=0, facing=None) -> Eff
                 c = contrast(r[i], d[part], account[i], cell=cell[i], habit=habit[i])
                 parts += [c.plain, c.plain_se]
             else:
-                out.facing[k] = (*parts, int(d[flag].sum()), n)
+                with_enemy = round(d[flag].sum() / n * out.buys[k])
+                out.facing[k] = (*parts, with_enemy, int(out.buys[k]))
     return out
 
 

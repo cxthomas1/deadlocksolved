@@ -161,22 +161,38 @@ def describe(g: HeroGames, label: np.ndarray) -> list[Style]:
     return out
 
 
-def _family(spend: dict[str, float]) -> str:
-    gun, spirit, tank = spend["weapon"], spend["spirit"], spend["vitality"]
-    if spend["melee"] >= 0.15:
+def held_at_end(g: HeroGames, souls: float) -> dict[str, float]:
+    """What the inventory of a style's players is made of once `souls` are spent."""
+    rows = np.flatnonzero((g.b_spent >= souls) & (g.b_spent - g.b_price < souls))
+    p, t = g.b_player[rows], g.b_t[rows][:, None]
+    value = ((g.bought_at[p] <= t) & (g.gone_at[p] > t)).astype(np.float32) @ g.index.cost
+    have = ((g.bought_at[p] <= t) & (g.gone_at[p] > t)) * g.index.cost
+    share = {
+        name: float((have[:, g.index.slot == i].sum(1) / np.maximum(value, 1)).mean())
+        for i, name in enumerate(("weapon", "vitality", "spirit"))
+    }
+    share["melee"] = float((have[:, g.index.melee].sum(1) / np.maximum(value, 1)).mean())
+    return share
+
+
+def _family(held: dict[str, float]) -> str:
+    """What the finished build is, whatever it starts with."""
+    gun, spirit = held["weapon"], held["spirit"]
+    if held["melee"] >= 0.12:
         return "Melee"
-    if tank > max(gun, spirit) + 0.05:
+    if held["vitality"] >= 0.5 and max(gun, spirit) < 0.35:
         return "Tank"
-    if abs(gun - spirit) <= 0.15:
+    if max(gun, spirit) < 1.5 * min(gun, spirit):
         return "Hybrid"
     return "Gun" if gun > spirit else "Spirit"
 
 
 def name_styles(
-    spends: list[dict], own: np.ndarray, paths: list[list[int]], index
+    held: list[dict], own: np.ndarray, paths: list[list[int]], index
 ) -> tuple[list[str], list[list[int]]]:
     """Names and signature items: what a style buys and the others do not.
 
+    held: what the finished inventory is made of, see `held_at_end`.
     own: (styles, items) share of players who ever buy the item. Only items on the
     style's own path count, so that a name never points at something we do not show.
     """
@@ -189,7 +205,7 @@ def name_styles(
             good = [k for k in path if own[i, k] >= least and gap[k] >= lead and k not in items]
             items += sorted(good, key=lambda k: -gap[k] * index.cost[k] ** 0.5)
         signature.append(items[:4])
-    names = [_family(s) for s in spends]
+    names = [_family(h) for h in held]
     twice = {n for n in names if names.count(n) > 1}
     used: set[str] = set()
     for i, name in enumerate(names):

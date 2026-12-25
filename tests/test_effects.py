@@ -103,6 +103,20 @@ def test_a_coin_flip_item_is_worth_nothing_however_popular(tmp_path):
     assert abs(e.plain[coin]) < 2.5 * e.plain_se[coin] and e.plain_se[coin] < 1
 
 
+def test_same_player_estimate_is_not_diluted_by_other_buys_of_the_game(tmp_path):
+    """No player is better than another here, so both estimates should agree."""
+    rng = np.random.default_rng(7)
+    n = 30_000
+    orders = [[6, 4, 2, 1, *rng.permutation([21, 22, 23])[: rng.integers(1, 4)]] for _ in range(n)]
+    good = np.array([21 in o for o in orders])
+    g = games(tmp_path, orders, accounts=rng.integers(0, 1500, n), bonus=good * 0.1)
+    e = effects.estimate(g)
+    k = INDEX.pos[21]
+    assert e.plain[k] > 4
+    assert e.within[k] == pytest.approx(e.plain[k], abs=2.5 * e.within_se[k])
+    assert e.within[k] > 0.75 * e.plain[k]
+
+
 def test_effect_with_and_without_the_enemy_it_answers(tmp_path):
     rng = np.random.default_rng(6)
     n = 24_000

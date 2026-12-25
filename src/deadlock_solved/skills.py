@@ -20,17 +20,20 @@ def _state_at(g: HeroGames, player, t):
     return np.where(ok, g.b_logit[at.clip(0)], g.pre[player])
 
 
-def compare(g: HeroGames, player, t, option, souls=None) -> dict[int, dict]:
+def compare(g: HeroGames, player, t, option, souls=None, before=None) -> dict[int, dict]:
     """Each option against all the others, adjusted; see effects.contrast.
 
     One row per player-game: the moment they chose. Controls for win
     probability, time and rank at that moment, and for who usually chooses it.
     With `souls`, also compares those, in units of ten ("souls" in the result).
+    `before` is one more thing to hold fixed that was known before they chose.
     """
     logit = _state_at(g, player, t)
     y = g.won[player] - 1 / (1 + np.exp(-logit))
     tm = t / 600.0
     base = np.column_stack([np.ones(len(y)), logit, tm, tm**2, logit * tm, g.skill[player] / 6])
+    if before is not None:
+        base = np.column_stack([base, before, before**2])
     base = base[:, np.append(True, base[:, 1:].std(0) > 1e-9)]
     out = {}
     for o in np.unique(option):
@@ -53,6 +56,9 @@ def _grow_order(code, which, good, mine) -> list[int]:
     """
     order, state = [], np.zeros(4, np.int64)
     while state.sum() < 16:
+        left = np.flatnonzero(state < 4)
+        if len(left) == 1:  # only one way to finish
+            return order + [int(left[0])] * int(4 - state[left[0]])
         here = good & (code == state @ AP_BASE)
         if (here & mine).sum() >= 100:
             here &= mine
@@ -69,7 +75,8 @@ def ability_order(g: HeroGames, signature: tuple[int, ...]) -> dict:
 
     Going one step at a time can drift into an order that hardly anyone plays
     from start to end. So we also grow one order for each common choice of which
-    two abilities to finish first, and keep the one that real games match best.
+    two abilities to finish first, and add the most common complete orders. We keep
+    the one that the most games follow, closely or, which counts for more, exactly.
     """
     pos = {a: i for i, a in enumerate(signature)}
     ok = np.isin(g.a_id, signature)
@@ -100,25 +107,35 @@ def ability_order(g: HeroGames, signature: tuple[int, ...]) -> dict:
     both = second >= 0
     pair = np.where(both, first * 4 + second, -1)
     counts = np.bincount(pair[both], minlength=16) if both.any() else np.zeros(16, int)
-    tries = [(None, np.ones(len(which), bool))]
+    orders = [_grow_order(code, which, good, np.ones(len(which), bool))]
     for c in np.argsort(-counts)[:4]:
         if counts[c] >= max(200, 0.08 * both.sum()) and not loses(int(c) // 4):
-            tries.append((int(c), pair[player] == c))
+            orders.append(_grow_order(code, which, good, pair[player] == c))
 
     # Complete games: how far is each point order from a candidate, at its worst?
     full = np.flatnonzero(np.bincount(player, minlength=g.n) >= 16)
-    index = start[full][:, None] + np.arange(1, 16)
-    theirs = level[index]  # levels before points 2 to 16
-    best, best_near, exact = [], -1.0, 0.0
-    for _, mine in tries:
-        order = _grow_order(code, which, good, mine)
-        if len(order) < 16 and len(best) == 16:
+    theirs = level[start[full][:, None] + np.arange(1, 16)]  # levels before points 2 to 16
+    if len(full):
+        played = which[start[full][:, None] + np.arange(16)]
+        real, times = np.unique(played, axis=0, return_counts=True)
+        for r in np.argsort(-times)[:30]:
+            last = [int(np.flatnonzero(real[r] == a)[-1]) for a in range(4) if a in real[r]]
+            complete = (np.bincount(real[r], minlength=4) == 4).all()
+            if times[r] >= 20 and complete and not loses(int(real[r][min(last)])):
+                orders.append([int(a) for a in real[r]])
+    scored = []
+    for order in orders:
+        if not order:
             continue
         ours = np.cumsum(np.eye(4, dtype=np.int64)[order], 0)[:15]
         off = np.abs(theirs[:, : len(ours)] - ours[None]).sum(2).max(1) / 2
-        near = float((off <= 1).mean()) if len(full) else 0.0
-        if near > best_near or (len(order) == 16 and len(best) < 16):
-            best, best_near, exact = order, near, float((off == 0).mean()) if len(full) else 0.0
+        near, exact = ((off <= 1).mean(), (off == 0).mean()) if len(full) else (0.0, 0.0)
+        scored.append((len(order), float(near), float(exact), order))
+    # Longest first, then best followed. Playing it exactly counts for more: being
+    # close to many can also mean a compromise that nobody plays.
+    _, best_near, exact, best = max(
+        scored, key=lambda s: (s[0], s[1] + 2 * s[2]), default=(0, 0.0, 0.0, [])
+    )
 
     steps, state = [], np.zeros(4, np.int64)
     for pick in best:
@@ -131,11 +148,11 @@ def ability_order(g: HeroGames, signature: tuple[int, ...]) -> dict:
                 "ability": signature[pick],
                 "level": int(state[pick]),  # 0 = unlock, 1-3 = upgrade tier
                 "cost": AP_COST[state[pick]],
-                "share": float(counts_now[pick] / n),
+                "share": float(counts_now[pick] / max(n, 1)),
                 "n": n,
-                "time": float(np.median(t[here & (which == pick)])),
+                "time": float(np.median(t[here & (which == pick)])) if counts_now[pick] else None,
                 "alternative": signature[other] if counts_now[other] > 0.25 * n else None,
-                "alternative_share": float(counts_now[other] / n),
+                "alternative_share": float(counts_now[other] / max(n, 1)),
             }
         )
         state[pick] += 1
@@ -175,6 +192,8 @@ def imbues(g: HeroGames) -> dict[int, list[dict]]:
 def openings(g: HeroGames, ours: list[int], top=5) -> list[dict]:
     """First two lane buys as a set: how common, how the lane and the game went.
 
+    The second buy comes around 3:00, and a dearer one is easier to afford when ahead.
+    So souls at 3:00 are held fixed; otherwise a good lane would credit the opening.
     `ours` is the pair our own build starts with; it is always in the list.
     """
     order = np.arange(len(g.b_player)) - np.searchsorted(g.b_player, g.b_player)
@@ -186,7 +205,7 @@ def openings(g: HeroGames, ours: list[int], top=5) -> list[dict]:
     ok = np.flatnonzero((a >= 0) & (b >= 0) & (lane > 0))
     n_items = len(g.index)
     code = np.minimum(a, b)[ok] * n_items + np.maximum(a, b)[ok]
-    res = compare(g, ok, np.zeros(len(ok), np.int64), code, lane[ok])
+    res = compare(g, ok, np.zeros(len(ok), np.int64), code, lane[ok], g.nw[ok, 0] / 1000)
     mine = min(ours) * n_items + max(ours)
     ranked = sorted(res, key=lambda o: -res[o]["n"])
     keep = ranked[:top] + [o for o in ranked[top:] if o == mine]
