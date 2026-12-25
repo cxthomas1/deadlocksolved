@@ -32,7 +32,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # once
 .venv/bin/deadlock-solved all      # fetch + build + types + render -> site/index.html
 .venv/bin/deadlock-solved fetch    # only pull new matches (resumes where it stopped)
 .venv/bin/deadlock-solved build    # only recompute builds from downloaded matches
-.venv/bin/deadlock-solved types    # only recompute the gun, vitality and spirit builds (1 minute)
+.venv/bin/deadlock-solved types    # only recompute the gun, vitality and spirit builds (2 minutes)
 .venv/bin/deadlock-solved render   # only rebuild the page from data/builds/ and data/types/
 .venv/bin/python -m pytest -q      # tests (made-up games with known answers, tests/world.py)
 .venv/bin/ruff check . && .venv/bin/ruff format .
@@ -109,19 +109,28 @@ this. If the stage fails, `all` still renders the page without these builds, the
 error.
 
 - A game has a type if, at 20,000 souls spent, that type holds at least 45% of the item value and
-  leads by 5 points. The finished order must lead by 5 points there and by 10 at a typical end.
-- If a shown style already is a full, well-supported build of the type, the button opens it
-  (recommended style first). Otherwise the order is grown by the same path builder from the hero's
-  own games of that type. Games of other heroes were tried and fit much worse.
+  leads by 5 points. The finished order must lead by 5 points there and at its last step, and by
+  10 at a typical end.
+- If a shown style already is a full, well-supported build of the type, and is named after it
+  (never a "Hybrid"), the button opens it: the recommended one first, then one that clearly beats
+  the most played. Otherwise the order is grown by the same path builder from the hero's own
+  games of that type. Games of other heroes were tried and fit much worse.
 - No player counts for more than a fifth. Under 20 games, the hero's closest games join.
 - If the type falls short, the off-type item that the fewest of these players own is taken out of
-  their games, and the order is grown again.
+  their games, and the order is grown again. Items that were not in the way are put back.
+- If the order stops before 90% of a typical game (few players, all going separate ways), it goes
+  on from that point: with items of the type only, then with the builder's rules lifted one by
+  one, then with the hero's other players who went on with that type.
 - Item effects come from all games of the hero, shrunk in a call of their own.
+- Shares and "similar players" are always counted on the real games, each once, never on the
+  repeated or edited ones that the order is grown from.
+- A type's ability order is shown only if it is complete; otherwise the one of all games is.
 - No win rate is shown: two fair ways to correct for why players change type disagree.
 - Hide test (on the page): with all but 50 games of a type hidden, how close is the build to what
-  the hidden players held, next to the build made from all games?
+  the hidden players held, next to the build made from all games, and to the Solved build?
 - If `build.py` has too few games to recommend anything for a hero (first days after a patch), this
-  stage adds a "solved" build from all of the hero's games.
+  stage adds a "solved" build from all of the hero's games, and the hero's page opens with it.
+  Tried with the first 8 hours of a patch: every hero still gets every build.
 
 An item's number means "buying it now, against other buys at that price". For an item everybody
 ends up owning, that is about timing, not about whether the item is good. Say so where it is shown.

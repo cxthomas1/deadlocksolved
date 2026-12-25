@@ -35,14 +35,18 @@ def _with_imbues(style: dict, catalog) -> None:
 
 def _types(types: Path | None, built_at: int) -> tuple[dict, dict]:
     """The gun, vitality and spirit builds, if they were made from these very builds."""
-    file = types and types / "summary.json"
-    summary = json.loads(file.read_text()) if file and file.exists() else {}
-    if summary.get("made_from") != built_at:
-        if types:
-            log.warning("no gun, vitality and spirit builds: run `deadlock-solved types` first")
+    if not types:
         return {}, {}
-    files = types.glob("[0-9]*.json")
-    return summary, {int(f.stem): json.loads(f.read_text()) for f in files}
+    try:
+        summary = json.loads((types / "summary.json").read_text())
+        if summary["made_from"] == built_at:
+            files = types.glob("[0-9]*.json")
+            return summary, {int(f.stem): json.loads(f.read_text()) for f in files}
+        why = "they belong to older builds"
+    except (OSError, ValueError, KeyError) as e:  # a missing or broken file
+        why = repr(e)
+    log.warning("no gun, vitality and spirit builds, run `deadlock-solved types`: %s", why)
+    return {}, {}
 
 
 def page_data(assets: Assets, builds: Path, types: Path | None = None) -> dict:
