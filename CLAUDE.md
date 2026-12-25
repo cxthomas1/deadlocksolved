@@ -7,6 +7,12 @@ to sell or replace, imbue targets, and ability unlock and upgrade order. Where a
 distinct styles (gun, spirit, ...), show each one separately. Say how sure we are, and say "not
 enough data" instead of guessing.
 
+On top of that, every hero gets a gun, a vitality and a spirit build, however rarely it is played.
+These carry no confidence label; the page says how many games they are made from.
+
+Every build also says how it goes on if the game runs long, up to the souls of the last level
+(49,200 now).
+
 **Done means:** one command pulls the data and produces a browsable page of builds for all heroes.
 
 ## Data rules (ask the owner before changing any of these)
@@ -26,10 +32,12 @@ These live in `config.py`; `fetch.py` re-checks mode and rank on every match it 
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # once
-.venv/bin/deadlock-solved all      # fetch + build + render -> site/index.html
+.venv/bin/deadlock-solved all      # fetch + build + types + long + render -> site/index.html
 .venv/bin/deadlock-solved fetch    # only pull new matches (resumes where it stopped)
 .venv/bin/deadlock-solved build    # only recompute builds from downloaded matches
-.venv/bin/deadlock-solved render   # only rebuild the page from data/builds/
+.venv/bin/deadlock-solved types    # only recompute the gun, vitality and spirit builds (2 minutes)
+.venv/bin/deadlock-solved long     # only recompute how the builds go on in a long game (1 minute)
+.venv/bin/deadlock-solved render   # only rebuild the page from data/builds/, types/ and long/
 .venv/bin/python -m pytest -q      # tests (made-up games with known answers, tests/world.py)
 .venv/bin/ruff check . && .venv/bin/ruff format .
 ```
@@ -56,6 +64,8 @@ A full run takes about 15 minutes the first time (8 of them downloading). No key
 | `path.py` | grows one coherent, affordable purchase order per style |
 | `skills.py` | ability order, imbue targets, starting items, sales, enemy triggers |
 | `build.py` | runs all heroes in parallel, validates on held-out games -> `data/builds/*.json` |
+| `bytype.py` | a gun, a vitality and a spirit build per hero -> `data/types/*.json` |
+| `longgame.py` | how every build goes on up to the last level -> `data/long/*.json` |
 | `icons.py` | item, ability and hero pictures as image sheets inside the page |
 | `render.py`, `page.html` | `site/index.html`, one self-contained page |
 | `cli.py` | the commands above |
@@ -94,6 +104,71 @@ of win rate, so ranking by effect alone picks noise and drops items every strong
    on the last fifth of the window, and how items with each label did there. Results are shown on
    the page, good or bad.
 
+### Gun, vitality and spirit builds (`bytype.py`)
+
+**This stage must never change the original builds** (owner's rule). It runs after `build.py`,
+reads `data/work/` and `data/builds/`, and writes only `data/types/`. The original modules do not
+import it and are not edited for it. Never put its rows into the shared pools of `build.run`
+(`_posteriors`, `_settle_family`): that would shift the original numbers. `test_bytype.py` checks
+this. If the stage fails, `all` still renders the page without these builds, then exits with an
+error.
+
+- A game has a type if, at 20,000 souls spent, that type holds at least 45% of the item value and
+  leads by 5 points. The finished order must lead by 5 points there and at its last step, and by
+  10 at a typical end.
+- If a shown style already is a full, well-supported build of the type, and is named after it
+  (never a "Hybrid"), the button opens it: the recommended one first, then one that clearly beats
+  the most played. Otherwise the order is grown by the same path builder from the hero's own
+  games of that type. Games of other heroes were tried and fit much worse.
+- No player counts for more than a fifth. Under 20 games, the hero's closest games join.
+- Two ways to keep the type ahead are tried: take the off-type item that the fewest of these
+  players own out of their games and grow the order again, or buy an off-type item only while the
+  type keeps the lead it needs. Of the complete orders, the one closest to what these players hold
+  wins. Never allow only items of the type for the rest of a game: that was tried, and orders
+  ended in items that 1% of the players own while one that 96% own was left out.
+- If an order stops before 90% of a typical game (few players, all going separate ways), it goes on
+  from there with what keeps the type ahead, then with one item of the type, then with the
+  builder's rules lifted one by one, then with the hero's other players who went on with that type
+  (the page says from where and how many).
+- Item effects come from all games of the hero, shrunk in a call of their own.
+- Shares and "similar players" are always counted on the real games, each once, never on the
+  repeated or edited ones that the order is grown from.
+- A type's ability order is shown only if it is complete; otherwise the one of all games is.
+- No win rate is shown: two fair ways to correct for why players change type disagree.
+- Hide test (on the page): with all but 50 games of a type hidden, how close is the build to what
+  the hidden players held, next to the build made from all games, and to the Solved build?
+- If `build.py` has too few games to recommend anything for a hero (first days after a patch), this
+  stage adds a "solved" build from all of the hero's games, and the hero's page opens with it.
+  Tried with the first 8 hours of a patch: every hero still gets every build.
+
+### Luxury: if the game goes long (`longgame.py`)
+
+The page calls this part "Luxury" and shows it as the last stage of the item order (owner's wish).
+
+**This stage must never change the original builds or the typed ones** (owner's rule). It runs
+after both, only reads them and writes only `data/long/`. No other stage imports it, and
+`test_longgame.py` checks this. If it fails, the page is still made without this part.
+
+- The last level's souls come from the API's hero data plus the 600 every player starts with.
+- It replays a finished order exactly, then lets the same path builder go on. Only games that got
+  further than the order count, and only of that build. A style uses its own item numbers, the
+  same as in its Swaps table.
+- Few such games: a style trusts its own from 10 on, since other styles play differently. A type
+  trusts its own from 100 on; below that, the hero's games that went on with that type fit unseen
+  players better. That is for choosing: from 20 games on the numbers shown are the build's own,
+  which describe its players better, with those of the others next to them if they helped to
+  choose. If nobody shows the way, the item most of the furthest players end with is
+  next. So it works in the first hours of a patch and if hardly any game ever gets that far.
+- It sells what owners give up most often, only if it cost less than the new item, and never what
+  this stage added. It never buys what most owners have sold again by then. The builds of
+  `bytype.py` keep their type ahead by 5 points; a style that a button opens need not.
+- Tried on unseen players and dropped: moving towards what players hold at the end (it sold dear
+  items for cheap ones), buying what most who lack it buy next, and selling what the fewest hold.
+- The page's check compares each pick with the most bought other item at that price. The average
+  other item is no fair rival: nobody wants most of them.
+- Each late part names the order it belongs to, with its sales. After `types` or `build`, run
+  `long` again: where an order changed, the page leaves the late part out and the log says so.
+
 An item's number means "buying it now, against other buys at that price". For an item everybody
 ends up owning, that is about timing, not about whether the item is good. Say so where it is shown.
 
@@ -121,3 +196,22 @@ Never rank by raw win rate: it mostly measures who was already ahead.
 - Keep code simple and typed where it helps. Test rules and statistics on synthetic data with a
   known answer.
 - Numbers on the page come with a sample size and an interval, or they are not shown.
+
+## What was added later, and how to take it out
+
+The first version is commit `74122e3`: the builds that players really use, nothing else. These came
+on top, oldest first. Each was tested to undo cleanly, newest first.
+
+| commit | what it added |
+| --- | --- |
+| `4ec2c43`, `7bdcb71`, `33a9d00` | the gun, vitality and spirit builds (`bytype.py`, `types`) |
+| `9e42603` | how every build goes on up to the last level (`longgame.py`, `long`) |
+| `2c9e8ee` | that part is called Luxury and is the last stage; the front page starts with the heroes |
+
+- Only the newest layout: `git revert 2c9e8ee`.
+- Luxury as well: `git revert 2c9e8ee 9e42603`.
+- Everything, back to the first version: `git revert 2c9e8ee 9e42603 33a9d00 7bdcb71 4ec2c43`.
+- The gun, vitality and spirit builds cannot go alone: Luxury uses their code.
+
+Later commits may touch the same lines, so undo those first. Afterwards run `render`. The builds of
+the first version are the same with or without all of this, so nothing has to be computed again.

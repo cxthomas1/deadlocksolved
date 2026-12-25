@@ -46,9 +46,9 @@ def games(tmp_path, orders, *, accounts, logit=None, bonus=None, seed=0, sell=No
         t, bought = 20, {}
         for i in order:
             row = len(b["t"])
-            for c in CAT.ancestors(i):
-                if c in bought:
-                    b["gone"][bought[c]], b["merged"][bought[c]] = t, True
+            for c in CAT.ancestors(i) & set(bought):
+                part = bought.pop(c)  # so that it is used up only once
+                b["gone"][part], b["merged"][part] = t, True
             bought[i] = row
             gone = t + sell[i] if sell and i in sell else NEVER
             for k, v in zip(b, (p, INDEX.pos[i], t, gone, False), strict=True):

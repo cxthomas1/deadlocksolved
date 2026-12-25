@@ -8,6 +8,10 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/deadlock-solved all        # then open site/index.html
 ```
 
+Every hero page starts with four buttons: **Solved** (the best-supported build), **Gun**,
+**Vitality** and **Spirit** (the best-supported build in which that item type is the biggest).
+Below them are the ways players really build the hero.
+
 The first run takes about 15 minutes and needs around 6 GB of memory. Later runs only download new
 matches. No API key is needed. If you have one from [deadlock-api.com](https://deadlock-api.com),
 put `DEADLOCK_API_KEY=...` in a file called `.env`.
