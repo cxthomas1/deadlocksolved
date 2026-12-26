@@ -302,14 +302,17 @@ Never rank by raw win rate: it mostly measures who was already ahead.
 
 ## What was added later, and how to take it out
 
-The owner's names for the two:
+The owner's names:
 
 - **Version 1** is commit `74122e3`: the builds that players really use, nothing else.
 - **Version 2** is merge commit `c6c2c7b`: the same builds plus everything in the table below. The
-  owner's Deadlock Solved page shows it since 25 December 2026.
+  owner's Deadlock Solved page showed it from 25 December 2026.
+- **Version 3** is merge commit `6c8b2d3`: version 2 plus Street Brawl. The page shows it since 26
+  December 2026.
 
 "Go back to version 1" means the "Everything" line below for the code, then `render` for the page.
-Use these names with the owner, not commit numbers.
+"Go back to version 2" means taking out Street Brawl, see below. Use these names with the owner, not
+commit numbers.
 
 This is what version 2 added, oldest first. Each part was tested to undo cleanly, newest first.
 
@@ -320,9 +323,10 @@ This is what version 2 added, oldest first. Each part was tested to undo cleanly
 | `2c9e8ee` | that part is called Luxury and is the last stage; the front page starts with the heroes |
 | `0f78d43` | keeps working when a hero is released mid-patch (`roster.py`) |
 
-**Added after version 2:** Street Brawl, commits `c394f95`, `3dee613` and `d06934c` and later ones
-that name it. The owner said yes to it on 26 December 2026, for `main` and for their main page. To
-take it out: `git revert` those, newest first, then `render`. Deleting `data/brawl/lists` and running `render` also takes it off the page.
+**What version 3 added:** Street Brawl, commits `c394f95`, `3dee613` and `d06934c` and later ones
+that name it. To take it out: `git revert` those, newest first, then `render`; tried, it gives back
+exactly version 2. Deleting `data/brawl/lists` and running `render` also takes it off the page. To
+take out parts of version 2, take out Street Brawl first:
 
 - Only the step for new heroes: `git revert 0f78d43`. Without it, a hero released mid-patch stops
   all builds.
