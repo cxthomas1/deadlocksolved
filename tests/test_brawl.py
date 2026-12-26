@@ -71,7 +71,7 @@ def _draft(k: int) -> int:
 def _world(n: int, seed=0, skill=0.0, team=0.0, away=0.0) -> list[dict]:
     """n matches. Everyone takes one of three random items per set. Better players, if there are
     any, always take SHOWY, which does nothing. team: how unequal the two teams are.
-    away: how often a player misses a draft, which costs the team 0.3 in that round."""
+    away: how often a player misses a draft, which costs the team 0.2 in that round."""
     rng = np.random.default_rng(seed)
     able = np.where(np.arange(400) % 2 == 0, skill, -skill)
     out = []
@@ -84,7 +84,7 @@ def _world(n: int, seed=0, skill=0.0, team=0.0, away=0.0) -> list[dict]:
         rounds: list[int] = []
         while rounds.count(0) < 3 and rounds.count(1) < 3:
             k = len(rounds)
-            gone = np.where(rng.random(8) < away, -0.3, 0) if away else np.zeros(8)
+            gone = np.where(rng.random(8) < away, -0.2, 0) if away else np.zeros(8)
             for s in range(8):
                 for j, tier in enumerate(() if gone[s] else SETS[k]):
                     options = 10 * tier + rng.choice(6, 3, replace=False)
@@ -161,6 +161,14 @@ def test_an_item_can_be_good_on_one_hero_only(played):
     mine = {h: _items(heroes[h])[MINE] for h in HEROES}
     assert mine[1]["worth"] - mine[1]["all"] > 2
     assert all(mine[1]["worth"] > mine[h]["worth"] + 3 for h in (2, 3, 4))
+
+
+def test_types_are_compared_with_their_own_errors(played):
+    lean = played[1]["lean"]
+    gun, vitality, spirit = (lean["types"][s]["worth"] for s in SLOT)
+    assert lean["vitality_over_gun"]["worth"] == pytest.approx(vitality - gun)
+    assert lean["vitality_over_spirit"]["worth"] == pytest.approx(vitality - spirit)
+    assert lean["vitality_over_gun"]["sd"] > 0
 
 
 def test_enhanced_items_and_the_tiers(played):
@@ -247,14 +255,23 @@ def test_a_hero_with_few_games_gets_no_list_and_harms_nobody(tmp_path, monkeypat
     json.dumps(render._rounded(summary), allow_nan=False)
 
 
+def test_few_matches_do_not_make_enhanced_look_useless(tmp_path):
+    summary, _ = _run(tmp_path, _world(300, seed=2))
+    for t in summary["tiers"][:4]:
+        assert t["enhanced"]["worth"] == pytest.approx(3, abs=1.5)
+    assert summary["run"]["since"] == 10_000 and summary["run"]["until"] == 10_299
+
+
 def test_missed_picks_are_not_blamed_on_the_items(tmp_path):
     """Who is away picks nothing and does not help the team. That is not about the items."""
-    t = brawl.table(_load(_world(4000, seed=5, away=0.05), tmp_path), _assets(), np.array([]))
+    t = brawl.table(
+        _load(_world(4000, seed=5, away=0.05, team=0.1), tmp_path), _assets(), np.array([])
+    )
     played = np.arange(5) < np.repeat(t.g.rounds, 8)[:, None]
     assert set(np.unique(t.absent[played])) == {0, 3}
     c = brawl.all_columns(t)
     fits, _ = brawl.fit_all(t, c)
-    assert 3 * fits[0].b[c["absent"]][0] == pytest.approx(-0.3, abs=0.06)
+    assert 3 * fits[0].b[c["absent"]][0] == pytest.approx(-0.2, abs=0.06)
 
 
 def test_better_teams_with_the_same_score_do_not_shrink_the_numbers(tmp_path):
@@ -388,6 +405,18 @@ def test_it_stops_when_there_is_enough(tmp_path, monkeypatch):
     assert len(brawl_games.files(run, tmp_path)) == 2
 
 
+def test_an_event_nobody_announced_does_not_use_up_the_days(tmp_path, monkeypatch):
+    now = 1_800_000_000
+    monkeypatch.setattr(brawl_games.time, "time", lambda: now)
+    monkeypatch.setattr(brawl_games, "ENOUGH", 2)
+    monkeypatch.setattr(brawl_games, "BATCH", 1)
+    api = _Api(now)
+    monkeypatch.setattr(api, "fetch_json", lambda url, params, **_: [
+        _raw(item=EVENT if params["min_unix_timestamp"] >= now - 5 * 3600 else 10)])  # fmt: skip
+    run = brawl_games.fetch(api, EVENTS, KNOWN, tmp_path)
+    assert run["since"] == now - 6 * 3600  # through four empty windows to two with matches
+
+
 def test_the_start_can_be_set_by_hand(tmp_path, monkeypatch):
     now = 1_800_000_000
     monkeypatch.setattr(brawl_games.time, "time", lambda: now)
@@ -457,17 +486,23 @@ def test_broken_lists_cannot_hurt_the_page(project, tmp_path, caplog):
 
 def test_the_command_writes_only_its_own_folder(tmp_path, monkeypatch):
     calls = []
-    monkeypatch.setattr("deadlock_solved.assets.load", lambda _: _assets())
+    asked = []
+
+    def load(client):
+        client.get_json("the lists", max_age=86400)
+        return _assets()
+
+    # No get_json: that would replace the saved lists, which the builds on the page belong to.
+    client = SimpleNamespace(fetch_json=asked.append)
+    monkeypatch.setattr("deadlock_solved.assets.load", load)
     monkeypatch.setattr(brawl_games, "fetch", lambda *a: RUN)
     monkeypatch.setattr(brawl_games, "files", lambda run: [])
-    asked = []
-    client = SimpleNamespace(get_json=lambda url, max_age: asked.append(max_age))
     monkeypatch.setattr(brawl_games, "rules", lambda _: RULES)
     monkeypatch.setattr(brawl, "strong_players", lambda _: np.array([]))
     monkeypatch.setattr(brawl, "run", lambda *a: calls.append(a))
     with pytest.raises(RuntimeError, match="no Street Brawl matches yet"):
         cli.brawl_all(client)
-    assert asked == [3600, 3600]  # never with an item list of yesterday
+    assert asked == ["the lists"]  # never with an item list of yesterday
     path = _save(_world(2), tmp_path / "0.parquet")
     monkeypatch.setattr(brawl_games, "files", lambda run: [path])
     cli.brawl_all(client)

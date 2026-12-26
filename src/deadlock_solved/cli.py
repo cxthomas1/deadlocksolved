@@ -7,6 +7,7 @@ import json
 import logging
 import shutil
 import time
+from types import SimpleNamespace
 
 from . import config
 
@@ -108,11 +109,11 @@ def long_all(client) -> None:
 
 def brawl_all(client) -> None:
     """Street Brawl: pull its new matches and rank the items for every hero. Touches no build."""
-    from . import assets, brawl, brawl_games, fetch, roster
+    from . import assets, brawl, brawl_games, fetch
 
-    for url in roster.LISTS:  # a new event item must be known, so a list from yesterday will not do
-        client.get_json(url, max_age=3600)
-    data = assets.load(client)
+    # A new event item must be known, so the saved list of yesterday will not do. It is not
+    # replaced: the builds on the page belong to it.
+    data = assets.load(SimpleNamespace(get_json=lambda url, max_age: client.fetch_json(url)))
     known = data.items.keys() | data.abilities.keys()
     run = brawl_games.fetch(client, data.event_items, frozenset(known))
     tier = {i: raw["item_tier"] for i, raw in data.items.items() if i not in data.event_items}

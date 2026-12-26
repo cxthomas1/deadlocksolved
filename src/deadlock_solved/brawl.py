@@ -44,8 +44,11 @@ FREE = 1e-3  # hardly any shrinkage
 # Items get a number per tier: Legendaries differ far more, from each other and between heroes.
 EVERYONE = {
     "hero": 0.05, "tier": 0.05, "enhanced": 0.03, "item": (0.006, 0.011, 0.016, 0.017, 0.04),
-    "item_enhanced": 0.015, "early": 0.01, "past": 0.1,
+    "item_enhanced": 0.015, "early": 0.01, "past": 0.03,
 }  # fmt: skip
+# Pulled toward these and not toward zero. With few matches it matters: an enhanced Legendary came
+# out at 1 point in the first two hours of a patch, and at 5 after some days.
+EXPECTED = {"enhanced": 0.03, "past": 0.13}
 PER_HERO = {
     "item": (0.005, 0.007, 0.011, 0.013, 0.034), "item_enhanced": 0.006, "early": 0.006,
     "tier": 0.004, "pair": 0.0005, "slot": 0.005, "enhanced": 0.004, "points": 0.02,
@@ -266,9 +269,9 @@ def _past(x: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.concatenate([np.zeros_like(e[:, :1]), e[:, :-1]], 1)
 
 
-def _solve(gram, xy, penalty) -> Fit:
+def _solve(gram, xy, penalty, expected=0.0) -> Fit:
     inverse = np.linalg.inv(gram + np.diag(penalty))
-    return Fit(inverse @ xy, inverse * VAR)
+    return Fit(inverse @ (xy + penalty * expected), inverse * VAR)
 
 
 def fit_all(t: Table, c: Columns) -> tuple[list[Fit], np.ndarray]:
@@ -305,13 +308,15 @@ def fit_all(t: Table, c: Columns) -> tuple[list[Fit], np.ndarray]:
             gram[z, : c.n, : c.n] += a
             xy[z, : c.n] += b
     penalty = np.r_[c.penalty(EVERYONE, t.tier), np.full(LATE, VAR / EVERYONE["past"] ** 2)]
+    expected = np.zeros(c.n + LATE)
+    expected[c["enhanced"]], expected[c.n :] = EXPECTED["enhanced"], EXPECTED["past"]
 
     def solve(late: int) -> list[Fit]:
         fits = []
         for s, parts in enumerate(SPLITS):
             at = np.r_[: c.n, c.n + s * LATE : c.n + s * LATE + late]
             f = _solve(gram[list(parts)].sum(0)[np.ix_(at, at)], xy[list(parts)].sum(0)[at],
-                       penalty[: len(at)])  # fmt: skip
+                       penalty[: len(at)], expected[: len(at)])  # fmt: skip
             past = np.r_[0.0, f.b[c.n :], np.zeros(LATE - late)]
             fits.append(Fit(f.b[: c.n], f.cov[: c.n, : c.n], past))
         return fits
@@ -604,14 +609,21 @@ def _tiers(t: Table, v: Values, w: Weights, picks, strong) -> list:
 def _lean(v: Values) -> dict:
     """What the items of each type do for this hero, next to the average pick of the same tier."""
     worth, sd = v.get(v.lean), v.sd(v.lean)
-    gap = [f[[0]] - f[[2]] for f in v.lean]
-    mean, err = v.get(gap)[0], v.sd(gap)[0]
+
+    def over(a: int, b: int) -> dict:
+        gap = [f[[a]] - f[[b]] for f in v.lean]
+        return _range(v.get(gap)[0], v.sd(gap)[0])
+
+    gun, vitality, spirit = range(3)
+    mean, err = over(gun, spirit).values()
     z = mean / err if err else 0.0
     side = "gun" if z > 0 else "spirit"
     word = "either" if abs(z) <= 1 else f"{'clearly' if abs(z) > 1.96 else 'leans'} {side}"
     return {
         "types": {s: _range(worth[j], sd[j]) for j, s in enumerate(SLOTS)},
         "gun_over_spirit": _range(mean, err),
+        "vitality_over_gun": over(vitality, gun),
+        "vitality_over_spirit": over(vitality, spirit),
         "verdict": word,
     }
 
@@ -678,11 +690,13 @@ class Trial:
         self.raw = np.zeros(shape, np.float32)  # rated by nothing but win rate
         self.new = np.zeros(shape, np.float32)  # only what the player took in that draft
         self.labels = np.zeros((*shape, len(LABELS)), np.int8)
+        self.known = np.zeros(shape[0], bool)  # players of heroes that have a list
         self.halves: list[np.ndarray] = []  # by tier: how alike two lists are
 
     def add(self, t: Table, v: Values, who, mine, picks) -> None:
         """Rate what every player of a hero holds. who: its players, mine: their picks."""
         g, n = t.g, len(t.items)
+        self.known[who] = True
         place = np.zeros(len(g.account), int)
         place[who] = np.arange(len(who))
         row = place[g.player[mine]]
@@ -735,7 +749,7 @@ class Trial:
 
         def rows(split, players, k):
             """How a round went beyond all but the player's own choices, in points."""
-            use = np.flatnonzero(players & (rounds > k))
+            use = np.flatnonzero(self.known & players & (rounds > k))
             rest = 100 * left[use // wide, k, split] * t.side[use]
             return use, rest + now(self.plain[split][use], k, split)
 
@@ -873,7 +887,7 @@ def run(
     strongs = _picks(t, top)
     summary = {
         "built_at": built,
-        "run": run,
+        "run": run | {"since": int(t.g.start.min()), "until": int(t.g.start.max())},
         "matches": len(t.g),
         "rounds": int(t.g.rounds.sum()),
         "players": len(np.unique(t.g.account)),

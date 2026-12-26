@@ -30,7 +30,7 @@ from .patches import CHANGE, NUMBER
 log = logging.getLogger(__name__)
 WINDOW = 1800
 SETTLE = 3 * 3600  # matches can take a few hours to be ingested
-ENOUGH = 192  # windows, so four days of play: numbers hardly gain from more, but memory runs out
+ENOUGH = 350_000  # matches, four days of play: memory grows with them, 7 GB for this many
 BATCH = 24
 MAX_ROWS = 10_000
 WORKERS = 4
@@ -177,6 +177,12 @@ def _kept(folder: Path, w: int) -> bool:
     return (folder / f"{w}.parquet").exists()
 
 
+def _count(folder: Path, w: int) -> int:
+    """Matches in a window. None at all if an event ran."""
+    f = folder / f"{w}.parquet"
+    return pq.read_metadata(f).num_rows // (2 * SIDE) if f.exists() else 0
+
+
 def _skipped(folder: Path, w: int) -> bool:
     return (folder / f"{w}.skipped").exists()
 
@@ -223,7 +229,7 @@ def fetch(
         return len(rows) // (2 * SIDE)
 
     used: list[int] = []
-    while len(used) < len(windows) and sum(_kept(folder, w) for w in used) < ENOUGH:
+    while len(used) < len(windows) and sum(_count(folder, w) for w in used) < ENOUGH:
         batch = windows[::-1][len(used) : len(used) + BATCH]
         used += batch
         todo = [w for w in batch if not _kept(folder, w) and not _skipped(folder, w)]
