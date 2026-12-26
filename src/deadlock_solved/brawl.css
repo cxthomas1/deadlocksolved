@@ -5,7 +5,7 @@
 .sb-tabs button{padding:6px 4px;line-height:1.15;border:2px solid transparent}.sb-tabs button:hover{border-color:var(--ink)}
 .sb-tabs button[aria-pressed=true]{background:var(--ink);color:#10262b;font-weight:700}
 .sb-tabs small{display:block;font-size:13px;font-weight:500;opacity:.8}
-.sb-find{width:100%;max-width:620px;margin:0 0 10px;display:block}
+.sb-find::placeholder{color:var(--dim);opacity:1}.sb-find{width:100%;max-width:620px;margin:0 0 10px;display:block}
 .sb-list{columns:3 330px;column-gap:28px;margin:12px 0 0;padding:0;list-style:none}
 .sb-list li{break-inside:avoid;display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:0 11px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
 .sb-list .pic{grid-row:span 2}.sb-list b{line-height:1.15}.sb-list .n1{font-weight:700;white-space:nowrap;color:var(--v)}
@@ -16,8 +16,8 @@
 .sb-top>div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:4px 14px;padding:9px 0;border-top:1px solid var(--line);align-items:baseline}
 .sb-top>div>span:last-child{display:flex;flex-wrap:wrap;gap:2px 18px}
 .sb-ap{display:grid;grid-template-columns:minmax(112px,190px) repeat(5,minmax(30px,64px));gap:4px;margin:10px 0;align-items:center}
-.sb-ap b{font-size:16px;line-height:1.1;display:flex;gap:8px;align-items:center;padding-right:6px}.sb-ap b .i-spell{width:28px;height:28px;flex:none}
+.sb-ap b{hyphens:auto;overflow-wrap:anywhere;font-size:16px;line-height:1.1;display:flex;gap:8px;align-items:center;padding-right:6px}.sb-ap b .i-spell{width:28px;height:28px;flex:none}
 .sb-ap>span{height:32px;border-radius:4px;background:var(--panel);display:grid;place-items:center}
 .sb-ap>.h{background:none;color:var(--dim);height:20px;font-size:14px}.sb-ap>.new{background:var(--spirit);color:#1d0f33;font-weight:800}.sb-ap>.no{color:var(--dim);background:none}
 .sb-sets td b{white-space:nowrap}
-@media(max-width:700px){.sb-top>div{grid-template-columns:minmax(0,1fr)}.sb-tabs{gap:4px}.sb-tabs button{font-size:14.5px;padding-inline:2px}.sb-tabs small{font-size:12px}}
+@media(max-width:700px){.sb-top>div{grid-template-columns:minmax(0,1fr)}.sb-tabs{gap:4px;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(max-content,1.3fr)}.sb-tabs button{font-size:14.5px;padding-inline:2px}.sb-tabs small{font-size:12px}}

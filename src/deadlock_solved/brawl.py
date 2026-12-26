@@ -41,14 +41,17 @@ VAR = 0.25  # of a round that is won or lost
 FREE = 1e-3  # hardly any shrinkage
 # How much the true values differ, in chances of winning a round. Anything smaller than this in
 # the data is pulled toward the tier (first list) or toward the all-hero value (second list).
+# Items get a number per tier: Legendaries differ far more, from each other and between heroes.
 EVERYONE = {
-    "hero": 0.05, "tier": 0.05, "enhanced": 0.03, "item": 0.02, "item_enhanced": 0.015,
-    "early": 0.01,
+    "hero": 0.05, "tier": 0.05, "enhanced": 0.03, "item": (0.006, 0.011, 0.016, 0.017, 0.04),
+    "item_enhanced": 0.015, "early": 0.01, "past": 0.1,
 }  # fmt: skip
 PER_HERO = {
-    "item": 0.012, "item_enhanced": 0.006, "early": 0.006, "tier": 0.004, "pair": 0.0005,
-    "slot": 0.005, "enhanced": 0.004, "points": 0.02,
+    "item": (0.005, 0.007, 0.011, 0.013, 0.034), "item_enhanced": 0.006, "early": 0.006,
+    "tier": 0.004, "pair": 0.0005, "slot": 0.005, "enhanced": 0.004, "points": 0.02,
 }  # fmt: skip
+STEPS = 3  # of the all-hero model, see _past
+MIN_GAMES = 200  # of a hero, to get a list
 MIN_PICKS = 30  # a hero that took an item less often was hardly ever offered it
 MIN_STATE = 0.02  # share of players a way to spend ability points needs, to be looked at at all
 COMMON = 0.05  # and to be recommended
@@ -67,10 +70,13 @@ class Columns:
     def __getitem__(self, name: str) -> slice:
         return slice(self.at[name], self.at[name] + self.sizes[name])
 
-    def penalty(self, spread: dict[str, float]) -> np.ndarray:
-        rows = [np.full(n, VAR / spread[k] ** 2 if k in spread else FREE) for k, n in
-                self.sizes.items()]  # fmt: skip
-        return np.concatenate(rows)
+    def penalty(self, spread: dict, tier: np.ndarray) -> np.ndarray:
+        """How strongly each column is pulled to zero. spread: one number, or one per item tier."""
+        out = np.full(self.n, FREE)
+        for name in self.sizes.keys() & spread.keys():
+            true = np.asarray(spread[name], float)
+            out[self[name]] = VAR / (true[tier] if true.ndim else true) ** 2
+        return out
 
 
 @dataclass
@@ -89,6 +95,7 @@ class Table:
     held: np.ndarray  # player x round x type: how many they own
     record: np.ndarray  # by player: wins, fights and enhanced picks in their other games; rank
     top: np.ndarray  # by player: known to be Oracle or higher
+    absent: np.ndarray  # player x round: picks they did not make in that draft, mostly leavers
     levels: np.ndarray  # player x round x ability: 0 locked, else its upgrades so far, 1 to 3
     part: np.ndarray  # by match: 0 to 3 = later * 2 + half
 
@@ -141,6 +148,10 @@ def table(g: Games, assets: Assets, strong: np.ndarray, later=0.2) -> Table:
     np.maximum.at(levels, (g.s_player[ok], g.s_round[ok].clip(0), spell[ok]), g.s_level[ok])
     levels = np.maximum.accumulate(levels, 1)
 
+    chosen = np.bincount(
+        (g.player.astype(np.int64) * ROUNDS + g.round.clip(0))[~g.gift], minlength=players * ROUNDS
+    )
+    absent = (3 - chosen.reshape(-1, ROUNDS)).clip(0).astype(np.float32)
     won = (g.winner == 0).sum(1) > (g.winner == 1).sum(1)
     mine = np.repeat(won, 2 * SIDE) == (g.team == 0)
     fights = g.kills + 0.5 * g.assists - g.deaths.astype(float)
@@ -162,6 +173,7 @@ def table(g: Games, assets: Assets, strong: np.ndarray, later=0.2) -> Table:
         held=held,
         record=np.column_stack([*record, top]),
         top=top,
+        absent=absent,
         levels=levels,
         part=(g.start > cut) * 2 + m % 2,
     )
@@ -190,7 +202,8 @@ def _history(winner: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
 def all_columns(t: Table) -> Columns:
     n = len(t.items)
     return Columns(
-        side=1, history=16 * (ROUNDS - 1), record=t.record.shape[1], hero=len(t.heroes) * ROUNDS,
+        side=1, history=16 * (ROUNDS - 1), absent=1, record=t.record.shape[1],
+        hero=len(t.heroes) * ROUNDS,
         tier=5 * ROUNDS, enhanced=5 * ROUNDS, pair=len(PAIRS), item=n, item_enhanced=n, early=n,
     )  # fmt: skip
 
@@ -213,6 +226,7 @@ def _all_rows(t: Table, c: Columns, m0: int, m1: int) -> np.ndarray:
             pattern, lead = _history(g.winner[m0:m1], k)
             x[np.arange(m1 - m0) * ROUNDS + k, c.at["history"] + pattern] = lead
         row = own_row * ROUNDS + k
+        _add(x, row, np.full(len(row), c.at["absent"]), side * t.absent[who, k])
         for j in range(t.record.shape[1]):
             _add(x, row, c.at["record"] + j, side * t.record[who, j].astype(np.float32))
         _add(x, row, c.at["hero"] + t.hero[who] * ROUNDS + k, side)
@@ -233,6 +247,23 @@ def _all_rows(t: Table, c: Columns, m0: int, m1: int) -> np.ndarray:
 class Fit:
     b: np.ndarray
     cov: np.ndarray
+    past: np.ndarray = None  # by round: how much of what a team had in earlier rounds is taken off
+
+
+# Which parts of the matches a fit learns from: all of them; the first 80%; two random halves.
+SPLITS = ((0, 1, 2, 3), (0, 1), (0, 2), (1, 3))
+LATE = ROUNDS - 1  # rounds that have a round before them
+
+
+def _past(x: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """What the model says a team's heroes and items were worth in the rounds before, summed.
+
+    Two teams have the same score, but one had the better items: then it is probably the weaker
+    team. Without this, the model would say that of the items, and all numbers come out too small.
+    x: whole matches, b: one column per split, without what the score is worth.
+    """
+    e = (x @ b).reshape(-1, ROUNDS, b.shape[1]).cumsum(1)
+    return np.concatenate([np.zeros_like(e[:, :1]), e[:, :-1]], 1)
 
 
 def _solve(gram, xy, penalty) -> Fit:
@@ -240,43 +271,73 @@ def _solve(gram, xy, penalty) -> Fit:
     return Fit(inverse @ xy, inverse * VAR)
 
 
-# Which parts of the matches a fit learns from: all of them; the first 80%; two random halves.
-SPLITS = ((0, 1, 2, 3), (0, 1), (0, 2), (1, 3))
-
-
 def fit_all(t: Table, c: Columns) -> tuple[list[Fit], np.ndarray]:
     """The model over all heroes for each split, and what each leaves unexplained of every round."""
-    n, won = len(t.g), t.g.winner
+    n, won, many = len(t.g), t.g.winner, len(SPLITS)
     y = np.where(won < 0, np.nan, np.where(won == 0, 0.5, -0.5))
-    starts = range(0, n, CHUNK)
+    which = np.tile(np.arange(ROUNDS), CHUNK)
+    wide = c.n + many * LATE  # the columns, then those of _past for each split
 
-    def add_up(m0):
+    def each(work) -> list:
+        with ThreadPoolExecutor(WORKERS) as pool:
+            return list(pool.map(work, range(0, n, CHUNK)))
+
+    def add_up(m0, b=None):
+        """Sums over a chunk by part: of the columns (first time), or of those of _past."""
         m1 = min(n, m0 + CHUNK)
         x, yy = _all_rows(t, c, m0, m1), y[m0:m1].ravel()
+        q = x
+        if b is not None:
+            q = np.zeros((len(x), many * LATE), np.float32)
+            past = _past(x, b).reshape(-1, many)
+            for k in range(LATE):
+                late = which[: len(x)] == k + 1
+                q[late, k::LATE] = -past[late]
+            x = np.concatenate([x, q], 1)
         part = np.repeat(t.part[m0:m1], ROUNDS)
-        out = []
         for z in range(4):
             use = (part == z) & ~np.isnan(yy)
-            out.append((x[use].T @ x[use], x[use].T @ yy[use].astype(np.float32)))
-        return out
+            yield q[use].T @ x[use], q[use].T @ yy[use].astype(np.float32)
 
-    gram, xy = np.zeros((4, c.n, c.n)), np.zeros((4, c.n))
-    with ThreadPoolExecutor(WORKERS) as pool:
-        for rows in pool.map(add_up, starts):
+    gram, xy = np.zeros((4, wide, wide)), np.zeros((4, wide))
+    for rows in each(lambda m: list(add_up(m))):
+        for z, (a, b) in enumerate(rows):
+            gram[z, : c.n, : c.n] += a
+            xy[z, : c.n] += b
+    penalty = np.r_[c.penalty(EVERYONE, t.tier), np.full(LATE, VAR / EVERYONE["past"] ** 2)]
+
+    def solve(late: int) -> list[Fit]:
+        fits = []
+        for s, parts in enumerate(SPLITS):
+            at = np.r_[: c.n, c.n + s * LATE : c.n + s * LATE + late]
+            f = _solve(gram[list(parts)].sum(0)[np.ix_(at, at)], xy[list(parts)].sum(0)[at],
+                       penalty[: len(at)])  # fmt: skip
+            past = np.r_[0.0, f.b[c.n :], np.zeros(LATE - late)]
+            fits.append(Fit(f.b[: c.n], f.cov[: c.n, : c.n], past))
+        return fits
+
+    fits = solve(0)
+    for _ in range(STEPS):
+        lasting = np.column_stack([f.b for f in fits]).astype(np.float32)
+        lasting[c["history"]] = 0
+        gram[:, c.n :], gram[:, :, c.n :], xy[:, c.n :] = 0, 0, 0
+        for rows in each(lambda m, b=lasting: list(add_up(m, b))):
             for z, (a, b) in enumerate(rows):
-                gram[z] += a
-                xy[z] += b
-    penalty = c.penalty(EVERYONE)
-    fits = [_solve(gram[list(s)].sum(0), xy[list(s)].sum(0), penalty) for s in SPLITS]
+                gram[z, c.n :] += a
+                xy[z, c.n :] += b
+        gram[:, : c.n, c.n :] = gram[:, c.n :, : c.n].transpose(0, 2, 1)
+        fits = solve(LATE)
     beta = np.column_stack([f.b for f in fits]).astype(np.float32)
-    left = np.full((n, ROUNDS, len(SPLITS)), np.nan, np.float32)
+    fade = np.array([f.past for f in fits]).T.astype(np.float32)
+    left = np.full((n, ROUNDS, many), np.nan, np.float32)
 
     def leave(m0):
         m1 = min(n, m0 + CHUNK)
-        left[m0:m1] = y[m0:m1, :, None] - (_all_rows(t, c, m0, m1) @ beta).reshape(-1, ROUNDS, 4)
+        x = _all_rows(t, c, m0, m1)
+        said = (x @ beta).reshape(-1, ROUNDS, many) - fade * _past(x, lasting)
+        left[m0:m1] = y[m0:m1, :, None] - said
 
-    with ThreadPoolExecutor(WORKERS) as pool:
-        list(pool.map(leave, starts))
+    each(leave)
     return fits, left
 
 
@@ -307,7 +368,8 @@ def _states(t: Table, who) -> tuple[list[np.ndarray], list[np.ndarray], np.ndarr
     return states, shares, code
 
 
-def fit_hero(t: Table, h: int, left: np.ndarray) -> HeroFit:
+def fit_hero(t: Table, h: int, left: np.ndarray, past: np.ndarray) -> HeroFit:
+    """What is special about a hero. past: as in Fit, for what it had in earlier rounds."""
     g, wide, n = t.g, 2 * SIDE, len(t.items)
     who = np.flatnonzero(t.hero == h)
     match, side = who // wide, t.side[who]
@@ -322,7 +384,7 @@ def fit_hero(t: Table, h: int, left: np.ndarray) -> HeroFit:
     pick = np.arange(count.sum()) + np.repeat(t.first[who] - np.r_[0, np.cumsum(count)[:-1]], count)
     item, enhanced = t.item[pick], g.enhanced[pick]
     gram, xy = np.zeros((4, c.n, c.n)), np.zeros((4, len(SPLITS), c.n))
-    typical = np.zeros((ROUNDS, 3))
+    typical, seen = np.zeros((ROUNDS, 3)), np.zeros((len(who), c.n), np.float32)
     for k in range(ROUNDS):
         on = g.rounds[match] > k
         if not on.any():
@@ -343,6 +405,8 @@ def fit_hero(t: Table, h: int, left: np.ndarray) -> HeroFit:
         if k < ROUNDS - 1:
             for j, s in enumerate(states[k]):
                 x[:, c.at["points"] + at[k] + j] = code[:, k] == s
+        x -= np.float32(past[k]) * seen
+        seen += x + np.float32(past[k]) * seen
         x, mm = x[on], match[on]
         x -= x.mean(0)
         y = left[mm, k] * side[on, None]
@@ -351,7 +415,7 @@ def fit_hero(t: Table, h: int, left: np.ndarray) -> HeroFit:
             use = t.part[mm] == z
             gram[z] += x[use].T @ x[use]
             xy[z] += y[use].T @ x[use]
-    penalty = c.penalty(PER_HERO)
+    penalty = c.penalty(PER_HERO, t.tier)
     fits = [
         _solve(gram[list(s)].sum(0), xy[list(s), j].sum(0), penalty) for j, s in enumerate(SPLITS)
     ]
@@ -493,12 +557,14 @@ def _liked(picks: np.ndarray, tier: np.ndarray) -> np.ndarray:
     return picks / np.maximum(mean, 1e-9)[tier]
 
 
-def _tiers(t: Table, v: Values, w: Weights, picks, strong, everyone: np.ndarray | None) -> list:
+def _tiers(t: Table, v: Values, w: Weights, picks, strong) -> list:
     """The ranking of every tier, best first."""
     worth, sd = v.get(v.item), v.sd(v.item)
     better, better_sd = v.get(v.enhanced), v.sd(v.enhanced)
     early, early_sd = v.get(v.early), v.sd(v.early)
+    everyone = 100 * v.item[0] @ v.fits[0].b
     liked, strong_liked = _liked(picks, t.tier), _liked(strong, t.tier)
+    known = np.bincount(t.tier, weights=picks, minlength=5) > 0
     tiers = []
     for j in range(5):
         here = np.flatnonzero((t.tier == j) & (picks > 0))
@@ -515,10 +581,11 @@ def _tiers(t: Table, v: Values, w: Weights, picks, strong, everyone: np.ndarray 
             }
             if strong[t.tier == j].sum() >= MIN_PICKS * (t.tier == j).sum():
                 row["strong"] = float(strong_liked[i])
-            if everyone is not None:
+            if v.hero:  # the same without what is special about the hero, from the same zero
                 row["all"] = float(everyone[i])
             # Rounds 1 and 2 against 3 to 5: only a clear and large difference is worth a word.
-            if w.when[j, :2].sum() > 0.05 and abs(early[i]) > max(1.0, 1.96 * early_sd[i]):
+            # Tier 1 is only offered at the start, so there it would be no help.
+            if j and w.when[j, :2].sum() > 0.05 and abs(early[i]) > max(1.0, 1.96 * early_sd[i]):
                 row["early"] = float(early[i])
             rows.append(row)
         tiers.append(
@@ -526,7 +593,9 @@ def _tiers(t: Table, v: Values, w: Weights, picks, strong, everyone: np.ndarray 
                 "tier": j + 1,
                 "items": rows,
                 "enhanced": _range(v.get(v.tier_enhanced)[j], v.sd(v.tier_enhanced)[j]),
-                "up": _range(v.get(v.step)[j], v.sd(v.step)[j]) if j else None,
+                "up": _range(v.get(v.step)[j], v.sd(v.step)[j])
+                if j and known[j] and known[j - 1]
+                else None,
             }
         )
     return tiers
@@ -609,7 +678,7 @@ class Trial:
         self.raw = np.zeros(shape, np.float32)  # rated by nothing but win rate
         self.new = np.zeros(shape, np.float32)  # only what the player took in that draft
         self.labels = np.zeros((*shape, len(LABELS)), np.int8)
-        self.halves: list[np.ndarray] = []
+        self.halves: list[np.ndarray] = []  # by tier: how alike two lists are
 
     def add(self, t: Table, v: Values, who, mine, picks) -> None:
         """Rate what every player of a hero holds. who: its players, mine: their picks."""
@@ -647,20 +716,28 @@ class Trial:
             just = mine[a][g.round[mine[a]] == k]
             worth = v.get(v.item, HALF)[t.item[just]]
             self.new[who, k] = np.bincount(place[g.player[just]], weights=worth, minlength=len(who))
-        known = picks >= MIN_PICKS
-        self.halves.append(np.array([v.get(v.item, s)[known] for s in (2, 3)]))
+        a, b = (v.get(v.item, s) for s in (2, 3))
+        known = [(t.tier == j) & (picks >= MIN_PICKS) for j in range(5)]
+        self.halves.append(
+            [np.corrcoef(a[x], b[x])[0, 1] if x.sum() > 5 else np.nan for x in known]
+        )
 
-    def result(self, t: Table, left: np.ndarray) -> dict:
+    def result(self, t: Table, fits: list[Fit], left: np.ndarray) -> dict:
         wide = 2 * SIDE
         part = np.repeat(t.part, wide)
         rounds = np.repeat(t.g.rounds, wide)
-        out = {"halves": float(np.median([np.corrcoef(x)[0, 1] for x in self.halves]))}
+        halves = np.array(self.halves).reshape(-1, 5).T
+        out = {"halves": [float(np.nanmedian(x)) if (~np.isnan(x)).any() else None for x in halves]}
+
+        def now(x, k, split):
+            """What it says about round k: less what was taken off for earlier rounds."""
+            return x[:, k] - fits[split].past[k] * x[:, :k].sum(1)
 
         def rows(split, players, k):
             """How a round went beyond all but the player's own choices, in points."""
             use = np.flatnonzero(players & (rounds > k))
             rest = 100 * left[use // wide, k, split] * t.side[use]
-            return use, rest + self.plain[split][use, k]
+            return use, rest + now(self.plain[split][use], k, split)
 
         # Later matches: the players with the best-rated fifth of items against the worst.
         lists = {"ours": self.rated[LATER], "all_heroes": self.plain[LATER], "win_rate": self.raw}
@@ -671,7 +748,7 @@ class Trial:
             hero = t.hero[use]
             y = y - (np.bincount(hero, weights=y) / np.maximum(np.bincount(hero), 1))[hero]
             for name, rated in lists.items():
-                x = rated[use, k]
+                x = now(rated[use], k, LATER)
                 order = np.lexsort((x, hero))
                 size = np.bincount(hero)
                 rank = np.empty(len(use), int)
@@ -680,7 +757,7 @@ class Trial:
                 for j, some in enumerate((slice(None), t.top[use])):
                     for z, w in enumerate((None, y[some], x[some])):
                         fifth[name][j, :, z] += np.bincount(f[some], weights=w, minlength=5)
-            x = self.labels[use, k].astype(float)
+            x = now(self.labels[use].astype(float), k, LATER)
             size = np.maximum(np.bincount(hero), 1)
             for j in range(len(LABELS)):
                 x[:, j] -= (np.bincount(hero, weights=x[:, j]) / size)[hero]
@@ -708,7 +785,7 @@ class Trial:
         sums = np.zeros((3, 2))
         for k in range(ROUNDS):
             use, y = rows(HALF, (part == 1) | (part == 3), k)
-            who, x = account[use], self.rated[HALF][use, k].astype(float)
+            who, x = account[use], now(self.rated[HALF][use].astype(float), k, HALF)
             n = np.maximum(np.bincount(who), 1)
             for v in (x, y):
                 v -= v.mean()
@@ -730,12 +807,18 @@ class Trial:
 # ---- the whole run --------------------------------------------------------------------------
 
 
-def _drafts(rules: dict) -> list[dict]:
-    """What is offered before each round, from the game's own settings."""
+def _drafts(rules: dict, t: Table) -> list[dict]:
+    """What is offered before each round, from the game's own settings. They also name a rare tier
+    where it never comes, so it only counts if players really took such items there."""
     out = []
-    for r in rules["item_draft_rounds_per_game_round"]:
+    chosen = ~t.g.gift
+    seen = np.zeros((ROUNDS, 5))
+    np.add.at(seen, (t.g.round[chosen].clip(0), t.tier[t.item[chosen]]), 1)
+    seen /= np.maximum(seen.sum(1, keepdims=True), 1)
+    for r, share in zip(rules["item_draft_rounds_per_game_round"], seen, strict=False):
         sets = [[s["normal_mod_tier"], s["rare_mod_tier"]] for s in r["item_draft_rounds"]]
-        out.append({"tiers": [a for a, _ in sets], "rare": [b for _, b in sets]})
+        rare = [b if share[b - 1] > 0.005 else None for _, b in sets]
+        out.append({"tiers": [a for a, _ in sets], "rare": rare})
     return out
 
 
@@ -744,6 +827,10 @@ def run(
 ) -> dict:
     """Work out every hero and write out/summary.json and one file per hero."""
     t = table(games, assets, strong)
+    enough = np.bincount(t.hero, minlength=len(t.heroes)) >= MIN_GAMES
+    some = [h for h, hid in enumerate(t.heroes) if int(hid) in assets.heroes and enough[h]]
+    if not some:
+        raise RuntimeError("too few Street Brawl matches yet since the mode last changed")
     c = all_columns(t)
     fits, left = fit_all(t, c)
     log.info("model of all heroes: %d matches, %d numbers", len(t.g), c.n)
@@ -754,14 +841,13 @@ def run(
     rounds = np.repeat(t.g.rounds, 2 * SIDE)
     held = np.array([t.held[rounds > k, k].mean(0) for k in range(ROUNDS)])
     whole = Values(t, c, fits, w, everybody, held)
-    typical = whole.get(whole.item)
     built = int(time.time())
     new = out.with_name(out.name + ".new")
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir(parents=True)
 
     def hero(h: int) -> int:
-        f = fit_hero(t, h, left)
+        f = fit_hero(t, h, left, fits[0].past)
         who, mine = np.flatnonzero(t.hero == h), np.flatnonzero(owner == h)
         chosen = owner == h
         picks, theirs = _picks(t, chosen), _picks(t, chosen & top)
@@ -772,7 +858,7 @@ def run(
             "id": hid,
             "games": len(who),
             "strong_games": int(t.top[who].sum()),
-            "tiers": _tiers(t, v, w, picks, theirs, typical),
+            "tiers": _tiers(t, v, w, picks, theirs),
             "lean": _lean(v),
             "points": _points(t, h, f),
             "imbues": _imbues(t, h, assets.signature[hid]),
@@ -780,11 +866,10 @@ def run(
         (new / f"{hid}.json").write_text(json.dumps(page))
         return hid
 
-    some = [h for h, hid in enumerate(t.heroes) if int(hid) in assets.heroes]
     with ThreadPoolExecutor(WORKERS) as pool:
         done = list(pool.map(hero, some))
     log.info("%d heroes", len(done))
-    checks = trial.result(t, left)
+    checks = trial.result(t, fits, left)
     strongs = _picks(t, top)
     summary = {
         "built_at": built,
@@ -794,8 +879,8 @@ def run(
         "players": len(np.unique(t.g.account)),
         "strong_players": len(np.unique(t.g.account[t.top])),
         "strong_games": int(t.top.sum()),
-        "drafts": _drafts(rules),
-        "tiers": _tiers(t, whole, w, everybody, strongs, None),
+        "drafts": _drafts(rules, t),
+        "tiers": _tiers(t, whole, w, everybody, strongs),
         "lean": _lean(whole),
         "checks": checks,
     }

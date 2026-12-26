@@ -108,15 +108,15 @@ def long_all(client) -> None:
 
 def brawl_all(client) -> None:
     """Street Brawl: pull its new matches and rank the items for every hero. Touches no build."""
-    from . import assets, brawl, brawl_games, fetch
+    from . import assets, brawl, brawl_games, fetch, roster
 
+    for url in roster.LISTS:  # a new event item must be known, so a list from yesterday will not do
+        client.get_json(url, max_age=3600)
     data = assets.load(client)
-    run = brawl_games.fetch(client, data.event_items)
-    files = brawl_games.files(run)
-    if not files:
-        raise RuntimeError("no Street Brawl matches yet since the mode last changed")
+    known = data.items.keys() | data.abilities.keys()
+    run = brawl_games.fetch(client, data.event_items, frozenset(known))
     tier = {i: raw["item_tier"] for i, raw in data.items.items() if i not in data.event_items}
-    games = brawl_games.load(files, tier, data.abilities)
+    games = brawl_games.load(brawl_games.files(run), tier, data.abilities)
     strong = brawl.strong_players(fetch.band_dir(config.MIN_BADGE))
     brawl.run(games, data, strong, brawl_games.rules(client), run, BRAWL)
 

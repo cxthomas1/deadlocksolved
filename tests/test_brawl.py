@@ -3,6 +3,7 @@
 import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pyarrow as pa
@@ -25,6 +26,7 @@ GOOD, BAD, MINE, SHOWY = 30, 31, 32, 33  # MINE is good on hero 1 only
 WORTH = {GOOD: 0.06, BAD: -0.06}
 LONG, SHORT = 100, 40  # seconds of a round, and of a draft
 EVENT = 999
+EVENTS, KNOWN = frozenset({EVENT}), frozenset({EVENT, *TIER})
 
 
 def _assets() -> Assets:
@@ -66,9 +68,10 @@ def _draft(k: int) -> int:
     return k * (LONG + SHORT)
 
 
-def _world(n: int, seed=0, skill=0.0) -> list[dict]:
+def _world(n: int, seed=0, skill=0.0, team=0.0, away=0.0) -> list[dict]:
     """n matches. Everyone takes one of three random items per set. Better players, if there are
-    any, always take SHOWY, which does nothing."""
+    any, always take SHOWY, which does nothing. team: how unequal the two teams are.
+    away: how often a player misses a draft, which costs the team 0.3 in that round."""
     rng = np.random.default_rng(seed)
     able = np.where(np.arange(400) % 2 == 0, skill, -skill)
     out = []
@@ -77,11 +80,13 @@ def _world(n: int, seed=0, skill=0.0) -> list[dict]:
         hero = rng.choice(HEROES, 8)
         rows = [([], []) for _ in range(8)]
         edge = np.zeros(8)
+        edge[0] = team * rng.choice((-1, 1))
         rounds: list[int] = []
         while rounds.count(0) < 3 and rounds.count(1) < 3:
             k = len(rounds)
+            gone = np.where(rng.random(8) < away, -0.3, 0) if away else np.zeros(8)
             for s in range(8):
-                for j, tier in enumerate(SETS[k]):
+                for j, tier in enumerate(() if gone[s] else SETS[k]):
                     options = 10 * tier + rng.choice(6, 3, replace=False)
                     i = int(options[0])
                     if SHOWY in options and able[who[s]] > 0:
@@ -93,7 +98,7 @@ def _world(n: int, seed=0, skill=0.0) -> list[dict]:
                 bits = (3, 7, 15)[min(k, 2)]
                 spell = SPELLS[int(hero[s])][k % 4 if k < 3 else 3]
                 rows[s][1].append((spell, _draft(k) + 5, 0, False, bits << 16))
-            side = edge + able[who]
+            side = edge + able[who] + gone
             chance = 0.5 + side[:4].sum() - side[4:].sum()
             rounds.append(int(rng.random() > chance))
         for s in range(8):
@@ -182,7 +187,7 @@ def test_the_checks_know_a_good_list(played):
     assert c["same_player"]["slope"] == pytest.approx(1, abs=4 * c["same_player"]["sd"] + 0.1)
     assert abs(c["round_before"]["slope"]) < 4 * c["round_before"]["sd"]
     assert c["labels"]["clearly better"]["worth"] > 0 > c["labels"]["clearly worse"]["worth"]
-    assert c["halves"] > 0.3
+    assert c["halves"][2] > 0.9 and c["halves"][4] is None
 
 
 def test_what_better_players_take_is_not_called_good(tmp_path):
@@ -213,7 +218,11 @@ def test_ability_points_follow_the_players(played):
     assert way["share"] == 1
 
 
-def test_a_few_matches_are_enough_to_run(tmp_path):
+def test_a_few_matches_are_enough_to_run(tmp_path, monkeypatch):
+    with pytest.raises(RuntimeError, match="too few"):  # the old lists stay
+        _run(tmp_path, _world(12))
+    assert not (tmp_path / "lists").exists()
+    monkeypatch.setattr(brawl, "MIN_GAMES", 10)
     summary, heroes = _run(tmp_path, _world(12))
     assert set(heroes) == set(HEROES)
     rows = [r for h in heroes.values() for t in h["tiers"] for r in t["items"]]
@@ -223,10 +232,44 @@ def test_a_few_matches_are_enough_to_run(tmp_path):
     json.dumps(render._rounded(summary), allow_nan=False)
 
 
+def test_a_hero_with_few_games_gets_no_list_and_harms_nobody(tmp_path, monkeypatch):
+    rows = _world(300)
+    old = [r for r in rows if r["hero_id"] == 4][5:]
+    for r in old:
+        r["hero_id"] = 3
+    summary, heroes = _run(tmp_path, rows)
+    assert set(heroes) == {1, 2, 3}
+    # Even without that floor: hardly any item of this hero is known, and it shows.
+    monkeypatch.setattr(brawl, "MIN_GAMES", 1)
+    summary, heroes = _run(tmp_path, rows)
+    assert set(heroes) == {1, 2, 3, 4} and summary["checks"]["halves"][2] is not None
+    assert heroes[4]["tiers"][4]["up"] is None or heroes[4]["tiers"][4]["items"]
+    json.dumps(render._rounded(summary), allow_nan=False)
+
+
+def test_missed_picks_are_not_blamed_on_the_items(tmp_path):
+    """Who is away picks nothing and does not help the team. That is not about the items."""
+    t = brawl.table(_load(_world(4000, seed=5, away=0.05), tmp_path), _assets(), np.array([]))
+    played = np.arange(5) < np.repeat(t.g.rounds, 8)[:, None]
+    assert set(np.unique(t.absent[played])) == {0, 3}
+    c = brawl.all_columns(t)
+    fits, _ = brawl.fit_all(t, c)
+    assert 3 * fits[0].b[c["absent"]][0] == pytest.approx(-0.3, abs=0.06)
+
+
+def test_better_teams_with_the_same_score_do_not_shrink_the_numbers(tmp_path):
+    """After a round each, the team that had the better items is probably the weaker one."""
+    even, _ = _run(tmp_path, _world(9000, seed=3))
+    uneven, _ = _run(tmp_path, _world(9000, seed=3, team=0.2))
+    for s in (even, uneven):
+        x = _items(s)
+        assert x[GOOD]["worth"] - x[BAD]["worth"] == pytest.approx(12, abs=1.6)
+
+
 def test_a_hero_nobody_can_pick_gets_no_list(tmp_path):
     assets = _assets()
     del assets.heroes[4], assets.signature[4]
-    games = _load(_world(60), tmp_path)
+    games = _load(_world(200), tmp_path)
     brawl.run(games, assets, np.array([]), RULES, RUN, tmp_path / "lists")
     assert {f.stem for f in (tmp_path / "lists").glob("[0-9]*")} == {"1", "2", "3"}
 
@@ -267,12 +310,12 @@ def test_an_upgrade_uses_up_its_part_and_gives_one_back(tmp_path):
 
 
 def _raw(match=1, mode="StreetBrawl", outcome="TeamWin", rounds=("Team0",) * 3, item=10) -> dict:
-    row = {
-        "item_id": item, "game_time_s": 5, "sold_time_s": 0, "flags": 0, "imbued_ability_id": 0,
-        "upgrade_info": 1 << 16,
-    }  # fmt: skip
+    rows = [{
+        "item_id": item, "game_time_s": _draft(k) + 5, "sold_time_s": 0, "flags": 0,
+        "imbued_ability_id": 0, "upgrade_info": 1 << 16,
+    } for k in range(len(rounds))]  # fmt: skip
     player = {
-        "account_id": 7, "hero_id": 1, "team": "Team1", "abandon_match_time_s": 0, "items": [row],
+        "account_id": 7, "hero_id": 1, "team": "Team1", "abandon_match_time_s": 0, "items": rows,
         "kills": 1, "deaths": 2, "assists": 3,
     }  # fmt: skip
     return {
@@ -284,12 +327,14 @@ def _raw(match=1, mode="StreetBrawl", outcome="TeamWin", rounds=("Team0",) * 3, 
 
 def test_only_whole_clean_matches_count():
     def kept(**k):
-        return len(list(brawl_games._rows([_raw(**k)], frozenset({EVENT}))))
+        return len(list(brawl_games._rows([_raw(**k)], EVENTS, KNOWN)))
 
     assert kept() == 8
     assert kept(item=EVENT) == 0
     assert kept(rounds=("Team0", "Team1")) == 0
     assert kept(outcome="Error") == 0
+    with pytest.raises(ValueError, match="not in the item list"):  # it may be a new event item
+        kept(item=EVENT + 1)
     with pytest.raises(RuntimeError, match="is Normal"):
         kept(mode="Normal")
 
@@ -321,7 +366,7 @@ def test_fetch_resumes_and_leaves_out_the_event(tmp_path, monkeypatch):
     now = 1_800_000_000
     monkeypatch.setattr(brawl_games.time, "time", lambda: now)
     api = _Api(now, event_until=now - 5 * 3600)
-    run = brawl_games.fetch(api, frozenset({EVENT}), tmp_path)
+    run = brawl_games.fetch(api, EVENTS, KNOWN, tmp_path)
     assert run["patch"]["title"] == "Brawl changes"
     assert run["since"] == now - 6 * 3600 and run["until"] == now - 3 * 3600
     assert run["event_hours"] == 1.0
@@ -329,15 +374,43 @@ def test_fetch_resumes_and_leaves_out_the_event(tmp_path, monkeypatch):
     assert min(w[0] for w in whole) == now - 5 * 3600  # event windows cost one minute each
     assert len(brawl_games.files(run, tmp_path)) == 4
     before = len(api.asked)
-    brawl_games.fetch(api, frozenset({EVENT}), tmp_path)
+    brawl_games.fetch(api, EVENTS, KNOWN, tmp_path)
     assert len(api.asked) == before
+
+
+def test_it_stops_when_there_is_enough(tmp_path, monkeypatch):
+    now = 1_800_000_000
+    monkeypatch.setattr(brawl_games.time, "time", lambda: now)
+    monkeypatch.setattr(brawl_games, "ENOUGH", 2)
+    monkeypatch.setattr(brawl_games, "BATCH", 1)
+    run = brawl_games.fetch(_Api(now), EVENTS, KNOWN, tmp_path)
+    assert run["since"] == now - 4 * 3600 and run["until"] == now - 3 * 3600
+    assert len(brawl_games.files(run, tmp_path)) == 2
+
+
+def test_the_start_can_be_set_by_hand(tmp_path, monkeypatch):
+    now = 1_800_000_000
+    monkeypatch.setattr(brawl_games.time, "time", lambda: now)
+    monkeypatch.setenv("DEADLOCK_SOLVED_BRAWL_START", str(now - 5 * 3600))
+    run = brawl_games.fetch(_Api(now), EVENTS, KNOWN, tmp_path)
+    assert run["since"] == now - 5 * 3600 and run["patch"]["title"] == "set by hand"
+
+
+def test_a_match_with_a_lost_draft_is_left_out(tmp_path):
+    rows = _world(30)
+    for r in rows[8 * 4 : 8 * 5]:  # nobody picks anything before round 3 of the fifth match
+        keep = [x < _draft(2) or x >= _draft(3) for x in r["item_t"]]
+        for c in ("item_id", "item_t", "item_sold", "item_merged", "item_imbue", "item_info"):
+            r[c] = [x for x, k in zip(r[c], keep, strict=True) if k]
+    g = _load(rows, tmp_path)
+    assert len(g) == 29 and 10_004 not in g.start
 
 
 def test_hours_without_matches_do_no_harm(tmp_path, monkeypatch):
     now = 1_800_000_000
     monkeypatch.setattr(brawl_games.time, "time", lambda: now)
     monkeypatch.setattr(brawl_games, "WORKERS", 1)
-    run = brawl_games.fetch(_Api(now), frozenset({EVENT}), tmp_path)
+    run = brawl_games.fetch(_Api(now), EVENTS, KNOWN, tmp_path)
     found = brawl_games.files(run, tmp_path)
     assert len(found) == 6
     assert len(brawl_games.load(found, TIER, set())) == 5
@@ -387,14 +460,17 @@ def test_the_command_writes_only_its_own_folder(tmp_path, monkeypatch):
     monkeypatch.setattr("deadlock_solved.assets.load", lambda _: _assets())
     monkeypatch.setattr(brawl_games, "fetch", lambda *a: RUN)
     monkeypatch.setattr(brawl_games, "files", lambda run: [])
+    asked = []
+    client = SimpleNamespace(get_json=lambda url, max_age: asked.append(max_age))
     monkeypatch.setattr(brawl_games, "rules", lambda _: RULES)
     monkeypatch.setattr(brawl, "strong_players", lambda _: np.array([]))
     monkeypatch.setattr(brawl, "run", lambda *a: calls.append(a))
     with pytest.raises(RuntimeError, match="no Street Brawl matches yet"):
-        cli.brawl_all(None)
+        cli.brawl_all(client)
+    assert asked == [3600, 3600]  # never with an item list of yesterday
     path = _save(_world(2), tmp_path / "0.parquet")
     monkeypatch.setattr(brawl_games, "files", lambda run: [path])
-    cli.brawl_all(None)
+    cli.brawl_all(client)
     assert len(calls[0][0]) == 2 and calls[0][-1] == cli.BRAWL
 
 
