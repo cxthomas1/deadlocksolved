@@ -232,8 +232,9 @@ of the same day, and `render` leaves the whole part out if there are no lists.
 - **Reading a match.** A draft starts at the longest silence around the end of the round before; a
   clock that adds up the fixed times drifts, because drafts end early. Where a draft is not found
   (2 matches in 1,000) the match is left out. An upgrade that uses up an owned part hands back a
-  free item of the part's tier in the same second: owned, but not chosen. In `upgrade_info`, the high half is 3 for an enhanced item and 1 for a normal one; for abilities
-  it has one bit for the unlock and one for each upgrade.
+  free item of the part's tier in the same second: owned, but not chosen. In `upgrade_info`, the
+  high half is 3 for an enhanced item and 1 for a normal one; for abilities it has one bit for the
+  unlock and one for each upgrade.
 - **Unknown items.** A saved window is never read again, so a match with an item that is not in the
   item list stops its window from being saved: it could be a new event item. The next run tries
   again. The item list is always read anew here, but the saved one is not replaced: the builds on
@@ -319,9 +320,9 @@ This is what version 2 added, oldest first. Each part was tested to undo cleanly
 | `2c9e8ee` | that part is called Luxury and is the last stage; the front page starts with the heroes |
 | `0f78d43` | keeps working when a hero is released mid-patch (`roster.py`) |
 
-**Added after version 2:** Street Brawl, commit `c394f95` and the commits after it that name it. It
-is not in the owner's main page until they say so. To take it out: `git revert` those, newest first,
-then `render`. Deleting `data/brawl/lists` and running `render` also takes it off the page.
+**Added after version 2:** Street Brawl, commits `c394f95`, `3dee613` and `d06934c` and later ones
+that name it. The owner said yes to it on 26 December 2026, for `main` and for their main page. To
+take it out: `git revert` those, newest first, then `render`. Deleting `data/brawl/lists` and running `render` also takes it off the page.
 
 - Only the step for new heroes: `git revert 0f78d43`. Without it, a hero released mid-patch stops
   all builds.
