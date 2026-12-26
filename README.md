@@ -12,7 +12,10 @@ Every hero page starts with four buttons: **Solved** (the best-supported build),
 **Vitality** and **Spirit** (the best-supported build in which that item type is the biggest).
 Below them are the ways players really build the hero.
 
-The first run takes about 15 minutes and needs around 6 GB of memory. Later runs only download new
+There is also a part for **Street Brawl**, where you pick from random items instead of shopping: a
+ranking of all items for every hero, so you know which of the three to take.
+
+The first run takes about 25 minutes and needs around 7 GB of memory. Later runs only download new
 matches. No API key is needed. If you have one from [deadlock-api.com](https://deadlock-api.com),
 put `DEADLOCK_API_KEY=...` in a file called `.env`.
 

@@ -81,6 +81,7 @@ details>summary{cursor:pointer;font:clamp(24px,2.6vw,31px)/1.08 Federo,"Alegreya
 @media(max-width:700px){.pick{gap:6px}.pick a{padding:7px 7px 8px}.pick b{font-size:17px}.v{white-space:normal}.top{position:static}html{scroll-padding-top:0}#find{width:100%;order:3}.gap{grid-template-columns:minmax(0,1fr)}.path{grid-template-columns:repeat(2,minmax(0,1fr))}
 .ap{grid-template-columns:repeat(16,minmax(0,1fr))}.ap b{grid-column:1/-1;margin-top:6px}.ap .corner{display:none}
 .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0 3px 8.4em}.stack td::before{content:attr(data-l);float:left;width:8em;margin-left:-8.4em;color:var(--dim)}.stack td:empty{display:none}.stack .num{text-align:left;white-space:normal}.stack td:first-child{padding-left:0;font-size:18px}.stack td:first-child::before{display:none}}
+/*BRAWL_CSS*/
 /*ICONS*/
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 </style>
@@ -310,12 +311,15 @@ function method(){
  <div><h3>Your matchup</h3><p>The main path is the average game. “Answers to enemy heroes” shows what players add against particular heroes and how that went${C.counters&&C.counters.average_gain?`: on average such an item gains ${sg(C.counters.average_gain)} ± ${(1.96*C.counters.average_gain_se).toFixed(1)} points when its target is in the game`:''}.</p><h3>The holiday event</h3><p>${F.run?`${F.run.event_windows_skipped*2} hours of matches`:'Matches'} during the Broker event are left out, because it gives players free items in ranked. The last balance patch is “${esc(F.run?F.run.patch.title:'')}”.</p></div></div></section>`;
 }
 
+/*BRAWL_JS*/
 function route(){
  const r=decodeURIComponent(location.hash.slice(1))||'heroes',m=r.match(/^(.*?)(?:-(\d|gun|vitality|spirit|solved))?$/),h=by[r]||by[m[1]],kind=by[r]&&filled(h)?'solved':m[2],t=h&&h.types&&(!by[r]||filled(h))&&h.types[kind];
  document.querySelectorAll('.top nav a').forEach(a=>a.toggleAttribute('aria-current',a.hash=='#'+r));
- if(t&&t.style==null){document.title=`${h.name} ${kind} build, Deadlock Solved`;typed(h,kind)}
+ if(D.brawl&&brawl(r)){}
+ else if(t&&t.style==null){document.title=`${h.name} ${kind} build, Deadlock Solved`;typed(h,kind)}
  else if(h){const k=t?t.style:by[r]||!+m[2]?h.recommended:Math.min(h.styles.length,+m[2])-1;document.title=h.name+' builds, Deadlock Solved';hero(h,k)}
  else{document.title='Deadlock Solved';r=='method'?method():home()}
+ if(D.brawl)brawlLink(h);
  document.querySelectorAll('.stack').forEach(t=>{const l=[...t.rows[0].cells].map(c=>c.textContent);for(const b of t.tBodies)for(const w of b.rows)[...w.cells].forEach((c,i)=>c.dataset.l=l[i])});
 }
 $('names').innerHTML=H.map(h=>`<option value="${esc(h.name)}">`).join('');

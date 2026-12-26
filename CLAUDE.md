@@ -13,6 +13,9 @@ These carry no confidence label; the page says how many games they are made from
 Every build also says how it goes on if the game runs long, up to the souls of the last level
 (49,200 now).
 
+Street Brawl, the other game mode, has no shop to order. There every hero gets a ranking instead: of
+the items you are offered, which one to take.
+
 **Done means:** one command pulls the data and produces a browsable page of builds for all heroes.
 
 ## Data rules (ask the owner before changing any of these)
@@ -28,21 +31,31 @@ Every build also says how it goes on if the game runs long, up to the souls of t
 
 These live in `config.py`; `fetch.py` re-checks mode and rank on every match it receives.
 
+**Street Brawl has rules of its own** (agreed with the owner on 26 December 2026), and only
+`brawl_games.py` and `brawl.py` may use its matches:
+
+- `game_mode=street_brawl`. The game records no rank for this mode, so games of **all skill levels**
+  count. The page must say so, and shows what known Oracle+ players take next to it.
+- Only matches since the last post that changed the balance of any mode, and of those the newest
+  four days or so (`ENOUGH`): memory grows with the matches, and there are 86,000 a day.
+- Matches with event items are dropped, as everywhere.
+
 ## Commands
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # once
-.venv/bin/deadlock-solved all      # fetch + build + types + long + render -> site/index.html
+.venv/bin/deadlock-solved all      # fetch + build + types + long + brawl + render -> site/index.html
 .venv/bin/deadlock-solved fetch    # only pull new matches (resumes where it stopped)
 .venv/bin/deadlock-solved build    # only recompute builds from downloaded matches
 .venv/bin/deadlock-solved types    # only recompute the gun, vitality and spirit builds (2 minutes)
 .venv/bin/deadlock-solved long     # only recompute how the builds go on in a long game (1 minute)
-.venv/bin/deadlock-solved render   # only rebuild the page from data/builds/, types/ and long/
+.venv/bin/deadlock-solved brawl    # pull new Street Brawl matches and rank the items (3 minutes)
+.venv/bin/deadlock-solved render   # only rebuild the page from what is in data/
 .venv/bin/python -m pytest -q      # tests (made-up games with known answers, tests/world.py)
 .venv/bin/ruff check . && .venv/bin/ruff format .
 ```
 
-A full run takes about 15 minutes the first time (8 of them downloading). No key is needed. With `DEADLOCK_API_KEY` in `.env` the hourly budget is 8 times larger.
+A full run takes about 25 minutes the first time (15 of them downloading). No key is needed. With `DEADLOCK_API_KEY` in `.env` the hourly budget is 8 times larger.
 
 ## Architecture
 
@@ -67,6 +80,9 @@ A full run takes about 15 minutes the first time (8 of them downloading). No key
 | `build.py` | runs all heroes in parallel, validates on held-out games -> `data/builds/*.json` |
 | `bytype.py` | a gun, a vitality and a spirit build per hero -> `data/types/*.json` |
 | `longgame.py` | how every build goes on up to the last level -> `data/long/*.json` |
+| `brawl_games.py` | Street Brawl matches: half-hour windows -> `data/brawl/matches/`, and reading them |
+| `brawl.py` | Street Brawl: what every item is worth -> `data/brawl/lists/*.json` |
+| `brawl.js`, `brawl.css` | how the Street Brawl part looks, put into the page if there are lists |
 | `icons.py` | item, ability and hero pictures as image sheets inside the page |
 | `render.py`, `page.html` | `site/index.html`, one self-contained page |
 | `cli.py` | the commands above |
@@ -170,6 +186,66 @@ after both, only reads them and writes only `data/long/`. No other stage imports
 - Each late part names the order it belongs to, with its sales. After `types` or `build`, run
   `long` again: where an order changed, the page leaves the late part out and the log says so.
 
+### Street Brawl (`brawl_games.py`, `brawl.py`)
+
+**This stage must never change any build** (owner's rule). It has its own matches, its own folder
+(`data/brawl/`) and its own part of the page. No other stage imports it, and `test_brawl.py` checks
+this. If it fails, the page is still made, with the last lists there are. It does not need builds
+of the same day, and `render` leaves the whole part out if there are no lists.
+
+- **The mode.** 4 against 4, best of five rounds. Before each round everybody picks one of three
+  random items, three times. Both teams get equal souls and equally rare offers. The API records
+  what was picked, but not the other two options, and not the rerolls.
+- **Why this is nearly a fair test.** Chance decides who is offered what. So a plain comparison is
+  already close to the truth, unlike in normal mode, where the leader buys the dear items.
+- **Step 1, all heroes.** A linear model of who wins a round, over both teams: heroes, how the
+  rounds before went, how good the players were in their other games, and all items of all eight
+  players (tier by round, enhanced, item, item early or late, pairs of types). Everything is shrunk
+  by how much such numbers truly vary, for items tier by tier: Legendaries differ far more.
+- **Same score, better items** (`_past`). Such a team is probably the weaker one, and a model that
+  only knows the score blames the items: all numbers came out 15 to 20% too small, and in made-up
+  matches too. So what a team's items and heroes were worth in the rounds before counts as well.
+  It depends on the model itself, so the fit is repeated (`STEPS`).
+- **`EXPECTED`**: two kinds of numbers are pulled toward what days of matches showed, not toward
+  zero. Else the first hours of a patch say an enhanced Legendary adds 1 point and not 5.
+- **Missed picks** are counted apart. Leavers lose and hold fewer items, which made the tiers they
+  lack look good. A hero under `MIN_GAMES` gets no list.
+- **Step 2, hero by hero.** The same on what step 1 leaves unexplained: what the item does more or
+  less on this hero, and how the ability points were spent.
+- **An item's number** is in points of round win chance, for each round it is held, next to the
+  usual pick of this hero's players from the same tier. `up` says what a tier more is worth and
+  `enhanced` what the enhanced version adds, so they can be added up.
+- **How much to shrink** (`EVERYONE`, `PER_HERO`) was chosen by how well unseen matches were
+  explained. Terms for tier by round, early or late, and pairs of types were kept because they
+  helped there.
+- **"Taken 2.0×"** compares picks with the average item of the tier. Offers are random, so all
+  items of a tier are offered about equally often.
+- **Ability points.** The most common way through the first four rounds, unless another way that at
+  least 2% go clearly beats it. Unlocking an ability already gives its first upgrade here, and in
+  round 5 there are points for everything.
+- **Checks on the page** (lists from the first 80% of the matches, looked at in the last 20%): the
+  best-rated fifth of picks against the worst one, for all and for known Oracle+ players; the same
+  players in their other games; what each sign turned out to mean; and what picks say about the
+  round *before* them, which must be nothing.
+- Errors are not widened for several rounds by one player: the spread of the players' summed-up
+  scores was 0.9 of what separate rounds would give.
+- **Reading a match.** A draft starts at the longest silence around the end of the round before; a
+  clock that adds up the fixed times drifts, because drafts end early. Where a draft is not found
+  (2 matches in 1,000) the match is left out. An upgrade that uses up an owned part hands back a
+  free item of the part's tier in the same second: owned, but not chosen. In `upgrade_info`, the
+  high half is 3 for an enhanced item and 1 for a normal one; for abilities it has one bit for the
+  unlock and one for each upgrade.
+- **Unknown items.** A saved window is never read again, so a match with an item that is not in the
+  item list stops its window from being saved: it could be a new event item. The next run tries
+  again. The item list is always read anew here, but the saved one is not replaced: the builds on
+  the page belong to it.
+- 240,000 matches (70 hours without an event) take 5 minutes to download, 2 minutes and 4.6 GB to
+  work out. Tried with the first half hour and the first two hours after a change: it runs, and most
+  heroes have a tier that says "no clear favourite yet". How well a hero's list of a tier agrees
+  with the one from all matches: 0.45 to 0.75 after half an hour, 0.71 to 0.86 after two hours, 0.85
+  to 0.91 after eight.
+- If the wrong post is taken for the last change, set `DEADLOCK_SOLVED_BRAWL_START` (unix seconds).
+
 ### New patches and new heroes (`roster.py`)
 
 Run `all` again after a patch; nothing runs by itself. Heroes, items, prices, abilities and the
@@ -243,6 +319,10 @@ This is what version 2 added, oldest first. Each part was tested to undo cleanly
 | `9e42603` | how every build goes on up to the last level (`longgame.py`, `long`) |
 | `2c9e8ee` | that part is called Luxury and is the last stage; the front page starts with the heroes |
 | `0f78d43` | keeps working when a hero is released mid-patch (`roster.py`) |
+
+**Added after version 2:** Street Brawl, commits `c394f95`, `3dee613` and `d06934c` and later ones
+that name it. The owner said yes to it on 26 December 2026, for `main` and for their main page. To
+take it out: `git revert` those, newest first, then `render`. Deleting `data/brawl/lists` and running `render` also takes it off the page.
 
 - Only the step for new heroes: `git revert 0f78d43`. Without it, a hero released mid-patch stops
   all builds.

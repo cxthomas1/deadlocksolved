@@ -12,6 +12,7 @@ from .assets import Assets
 
 log = logging.getLogger(__name__)
 TEMPLATE = Path(__file__).with_name("page.html")
+BRAWL_LOOK = [Path(__file__).with_name(f"brawl.{kind}") for kind in ("css", "js")]
 
 
 def _rounded(x, digits=4):
@@ -71,8 +72,44 @@ def _with_longer(hero: dict, late: dict) -> int:
     return without
 
 
+def load_brawl(folder: Path | None, assets: Assets) -> dict:
+    """The Street Brawl lists for the page, or nothing. They stand on their own, so they need not
+    be from the same day as the builds."""
+    if not folder or not (folder / "summary.json").exists():
+        return {}
+
+    def short(tiers: list[dict]) -> list[dict]:
+        """Rows without the names of their fields: there are 7,000 of them."""
+        keys = "item", "worth", "sd", "liked", "strong", "all", "early", "enhanced", "enhanced_sd"
+        rows = [[[_rounded(r.get(k), 2) for k in keys] for r in t["items"]] for t in tiers]
+        return [t | {"items": r} for t, r in zip(tiers, rows, strict=True)]
+
+    try:
+        data = json.loads((folder / "summary.json").read_text())
+        data["tiers"] = short(data["tiers"])
+        data["heroes"] = {}
+        for f in folder.glob("[0-9]*.json"):
+            hero = json.loads(f.read_text())
+            if hero["id"] in assets.heroes:
+                data["heroes"][hero["id"]] = hero | {"tiers": short(hero["tiers"])}
+        # The Legendary items exist only in this mode, so the other pages do not know them.
+        seen = {r[0] for t in data["tiers"] for r in t["items"]}
+        data["items"] = {
+            i: {"n": assets.items[i]["name"], "s": assets.items[i]["item_slot_type"]}
+            for i in sorted(seen - set(assets.catalog.items))
+        }
+        return data
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        log.warning("the page goes without Street Brawl, run `deadlock-solved brawl`: %r", e)
+        return {}
+
+
 def page_data(
-    assets: Assets, builds: Path, types: Path | None = None, long: Path | None = None
+    assets: Assets,
+    builds: Path,
+    types: Path | None = None,
+    long: Path | None = None,
+    brawl: Path | None = None,
 ) -> dict:
     summary = json.loads((builds / "summary.json").read_text())
     type_facts, by_type = load_extra(types, summary["built_at"])
@@ -97,6 +134,7 @@ def page_data(
     if long_facts and (n := sum(_with_longer(h, by_long.get(h["id"])) for h in heroes)):
         log.warning("%d builds without their long part, run `deadlock-solved long`", n)
     heroes.sort(key=lambda h: h["name"])
+    extra = {"types": type_facts, "long": long_facts, "brawl": load_brawl(brawl, assets)}
     items = assets.catalog.items.items()
     abilities = {a for sig in assets.signature.values() for a in sig}
     return {
@@ -107,7 +145,7 @@ def page_data(
         "abilities": {a: {"n": assets.abilities[a]["name"]} for a in sorted(abilities)},
         "names": {h: raw["name"] for h, raw in assets.heroes.items()},
         "heroes": heroes,
-    } | {k: v for k, v in (("types", type_facts), ("long", long_facts)) if v}
+    } | {k: v for k, v in extra.items() if v}
 
 
 def _icons(client, assets: Assets, data: dict) -> str:
@@ -127,6 +165,9 @@ def _icons(client, assets: Assets, data: dict) -> str:
     css = []
     sheets = ("item", shop, 80, data["items"]), ("spell", spells, 56, data["abilities"])
     sheets += (("face", faces, 144, {h["id"]: h for h in data["heroes"]}),)
+    if rare := data.get("brawl", {}).get("items"):
+        rare_urls = {i: first(assets.items[i], "shop_image_webp", "image_webp") for i in rare}
+        sheets += (("rare", rare_urls, 80, rare),)
     for name, urls, size, rows in sheets:
         sheet = icons.sprite(client, urls, size)
         if not sheet:
@@ -149,12 +190,16 @@ def render(
     site: Path,
     types: Path | None = None,
     long: Path | None = None,
+    brawl: Path | None = None,
 ) -> Path:
-    data = page_data(assets, builds, types, long)
+    data = page_data(assets, builds, types, long, brawl)
     css = _icons(client, assets, data)
     # "</" inside a script element could end it early.
     text = json.dumps(_rounded(data), separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
-    page = TEMPLATE.read_text().replace("/*ICONS*/", css).replace("/*DATA*/", text)
+    page = TEMPLATE.read_text()
+    look = [f.read_text() if "brawl" in data else "" for f in BRAWL_LOOK]
+    page = page.replace("/*BRAWL_CSS*/", look[0]).replace("/*BRAWL_JS*/", look[1])
+    page = page.replace("/*ICONS*/", css).replace("/*DATA*/", text)
     site.mkdir(parents=True, exist_ok=True)
     out = site / "index.html"
     tmp = out.with_suffix(".tmp")

@@ -1,4 +1,4 @@
-"""Command line entry point: fetch, build, types, long, render, or all of them."""
+"""Command line entry point: fetch, build, types, long, brawl, render, or all of them."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import json
 import logging
 import shutil
 import time
+from types import SimpleNamespace
 
 from . import config
 
@@ -16,6 +17,7 @@ WORK = config.DATA / "work"
 BUILDS = config.DATA / "builds"
 TYPES = config.DATA / "types"  # the gun, vitality and spirit builds, kept apart from BUILDS
 LONG = config.DATA / "long"  # how all of those go on in a long game, kept apart from both
+BRAWL = config.DATA / "brawl" / "lists"  # Street Brawl, another game mode with its own matches
 EARLY = 24  # with fewer hours of matches than this, a build that fails only came too early
 
 
@@ -105,26 +107,43 @@ def long_all(client) -> None:
     longgame.run(WORK, assets.load(client), BUILDS, TYPES, LONG)
 
 
+def brawl_all(client) -> None:
+    """Street Brawl: pull its new matches and rank the items for every hero. Touches no build."""
+    from . import assets, brawl, brawl_games, fetch
+
+    # A new event item must be known, so the saved list of yesterday will not do. It is not
+    # replaced: the builds on the page belong to it.
+    data = assets.load(SimpleNamespace(get_json=lambda url, max_age: client.fetch_json(url)))
+    known = data.items.keys() | data.abilities.keys()
+    run = brawl_games.fetch(client, data.event_items, frozenset(known))
+    tier = {i: raw["item_tier"] for i, raw in data.items.items() if i not in data.event_items}
+    games = brawl_games.load(brawl_games.files(run), tier, data.abilities)
+    strong = brawl.strong_players(fetch.band_dir(config.MIN_BADGE))
+    brawl.run(games, data, strong, brawl_games.rules(client), run, BRAWL)
+
+
 def render_all(client) -> None:
     from . import assets, render
 
     if not (BUILDS / "summary.json").exists():
         raise SystemExit("no builds yet: run `deadlock-solved build` first")
-    page = render.render(client, assets.load(client), BUILDS, config.SITE, TYPES, LONG)
+    page = render.render(client, assets.load(client), BUILDS, config.SITE, TYPES, LONG, BRAWL)
     log.info("page written to %s", page)
 
 
 EXTRA = {  # steps that the page can do without
     types_all: "the gun, vitality and spirit builds",
     long_all: "how the builds go on in a long game",
+    brawl_all: "new Street Brawl lists",
 }
 COMMANDS = {
     "fetch": (fetch_all,),
     "build": (build_all,),
     "types": (types_all,),
     "long": (long_all,),
+    "brawl": (brawl_all,),
     "render": (render_all,),
-    "all": (fetch_all, build_all, types_all, long_all, render_all),
+    "all": (fetch_all, build_all, types_all, long_all, brawl_all, render_all),
 }
 
 
