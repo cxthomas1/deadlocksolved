@@ -420,11 +420,11 @@ def test_a_late_part_of_any_shape_cannot_hurt_the_builds(project, caplog):
 
 
 def test_all_runs_every_step_in_order_and_can_do_without_the_extra_ones(monkeypatch, tmp_path):
-    order = (cli.fetch_all, cli.build_all, cli.types_all, cli.long_all, cli.render_all)
-    assert cli.COMMANDS["all"] == order
-    assert set(cli.EXTRA) == {cli.types_all, cli.long_all}
+    order = (cli.fetch_all, cli.build_all, cli.types_all, cli.long_all, cli.brawl_all)
+    assert cli.COMMANDS["all"] == (*order, cli.render_all)
+    assert set(cli.EXTRA) == {cli.types_all, cli.long_all, cli.brawl_all}
     # It writes to a folder of its own.
-    assert len({cli.WORK, cli.BUILDS, cli.TYPES, cli.LONG}) == 4
+    assert len({cli.WORK, cli.BUILDS, cli.TYPES, cli.LONG, cli.BRAWL}) == 5
     for name in ("WORK", "BUILDS"):
         monkeypatch.setattr(cli, name, tmp_path)
     for name in ("summary.json", "effects.pkl"):
@@ -436,7 +436,7 @@ def test_all_runs_every_step_in_order_and_can_do_without_the_extra_ones(monkeypa
     assert calls == [(tmp_path, "assets", tmp_path, cli.TYPES, cli.LONG)]
     monkeypatch.setattr(render, "render", lambda *a: calls.append(a))
     cli.render_all(None)
-    assert calls[1] == (None, "assets", tmp_path, cli.config.SITE, cli.TYPES, cli.LONG)
+    assert calls[1] == (None, "assets", tmp_path, cli.config.SITE, cli.TYPES, cli.LONG, cli.BRAWL)
 
 
 def test_the_page_is_made_even_if_this_fails(monkeypatch):

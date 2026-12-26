@@ -25,4 +25,4 @@ pythonpath = ["src"]
 line-length = 100
 
 [tool.setuptools.package-data]
-deadlock_solved = ["page.html"]
+deadlock_solved = ["page.html", "brawl.css", "brawl.js"]
