@@ -33,6 +33,7 @@ def overlap(items, bag, cost):
 
 TIMES = (1, 2, 3)  # 15, 20 and 25 minutes
 CHUNK = 2500
+DRAWS = 8  # with the luck of only one fight the answer is mostly noise
 
 
 def main(h):
@@ -62,7 +63,11 @@ def main(h):
                 np.mean([overlap(a, b, world.cost) for a, b in zip(real, bags, strict=True)], 0)
             )
             if name == "Solved":
-                like.append((bench.edge(real) - bench.edge(bags)).mean(1))
+                each = []
+                for draw in range(DRAWS):
+                    lucky = Bench(world, setups, h, CHUNK, skip=k * CHUNK, times=TIMES, draw=draw)
+                    each.append((lucky.edge(real) - lucky.edge(bags)).mean(1))
+                like.append(np.mean(each, 0))
     rest, like = np.concatenate(rest), np.concatenate(like)
     near = {k: np.concatenate(v) for k, v in near.items()}
 

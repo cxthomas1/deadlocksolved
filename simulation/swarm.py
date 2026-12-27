@@ -25,7 +25,7 @@ from arena import DATA, Setups, World, made_from
 from builds import Bench, order_of, won
 from evidence import veto
 from search import improve
-from values import FARM
+from values import FARM, LATE, holders
 
 from deadlock_solved import assets, config
 from deadlock_solved.economy import MAX_ACTIVES, Step, walk
@@ -35,7 +35,7 @@ ROUNDS = 100
 GAMES, BATCH = 32, 20  # games per round, builds per call
 TEST, CHOOSE = 5000, 640  # games kept away from the swarm: for the result, and to pick the winner
 FOLDER = DATA / "swarm"
-REAL_ROUNDS = 400
+REAL_ROUNDS = 200
 
 
 class Shop:
@@ -127,9 +127,14 @@ class Real:
         with np.load(DATA / "values.npz") as z:
             k = list(z["hero"]).index(h)
             self.ids, self.spent, self.curve = z["ids"], z["spent"][k], z["curve"][k]
-            self.value, self.cov, self.halves = z["value"][k], z["cov"][k], z["halves"][:, k]
+            # Two numbers per item (see `values.py`). The last entry is every soul that is in items.
+            self.value = np.append(z["value"][k], 1)
+            self.cov = np.pad(z["cov"][k], (0, 1))
+            self.halves = np.column_stack([z["halves"][:, k], np.ones(2)])
+            self.soul = z["soul"]
         self.mark = hashlib.sha256((DATA / "values.npz").read_bytes()).hexdigest()[:16]
         self.names = [catalog[int(i)].name for i in self.ids]
+        self.cost = np.array([catalog[int(i)].cost for i in self.ids], float)
 
     def share(self, results) -> np.ndarray:
         """How long the average player holds each item, weighed by how open the game still is."""
@@ -138,10 +143,13 @@ class Real:
         for i, r in enumerate(results):
             held[i + 1, np.searchsorted(self.ids, r.held)] = 1
         half = (needed[1:] + needed[:-1]) / 2
+        worth = held @ self.cost
         out = 0
-        for spent, open_ in zip(self.spent, self.curve, strict=True):
+        for spent, open_, soul, late in zip(self.spent, self.curve, self.soul, LATE, strict=True):
             step = np.searchsorted(half, spent, "right")
-            out = out + np.bincount(step, minlength=len(needed)) / len(spent) @ held * open_
+            each = np.bincount(step, minlength=len(needed)) / len(spent) * open_
+            now = each @ held
+            out = out + np.concatenate([now, late * now, [soul * each @ worth]])
         return 100 * out / len(self.curve)
 
     def gain(self, results, solved, value=None):
@@ -305,7 +313,25 @@ def tops(f):
     return [[Step(b, tuple(s), n) for b, s, n in t] for t in json.loads(f.read_text())["top"]]
 
 
-def finish(h):
+def why(real, order, solved, held):
+    """Where the gain comes from: how much longer or shorter each item is held, and its number."""
+    m = len(real.ids)
+    d = real.share(order) - real.share(solved)
+    gives = (d * real.value)[:-1].reshape(2, m).sum(0)
+    print(f"    {'souls left unspent':24s} gives {d[-1]:+.2f}")
+    for i in np.argsort(-np.abs(gives)):
+        if abs(gives[i]) < 0.05:
+            break
+        a, b = (25 * h[i] for h in real.halves)
+        now, more, error = 25 * real.value[i], 25 * real.value[i + m], 49 * real.cov[i, i] ** 0.5
+        print(
+            f"    {real.names[i]:24s} gives {gives[i]:+.2f} | held {d[i] / 25:+.0%} of the game | worth"
+            f" at 20 min {now:+.1f} ± {error:.1f} (halves {a:+.1f} {b:+.1f}), ten minutes later"
+            f" {more:+.1f} | {held[i]:.1%} of players hold it"
+        )
+
+
+def finish(h, *kinds):
     world, setups, catalog, saved, _, results, allowed = load(h)
     choose = Bench(world, setups, h, CHOOSE, skip=TEST)
     real = Real(h, catalog)
@@ -317,7 +343,7 @@ def finish(h):
             return real.gain(order, results)[0]
         return 100 * choose.edge(choose.bags(order)).mean()
 
-    for kind in allowed:
+    for kind in kinds or allowed:
         files = [f for f in sorted(FOLDER.glob(f"{h}_{kind}_*.json")) if len(f.stem.split("_")[2]) == 1]  # fmt: skip
         mark = real.mark if kind == "real" else made_from()
         old = [f for f in files if json.loads(f.read_text())["made_from"] != mark]
@@ -353,6 +379,7 @@ def finish(h):
                 f" {real.gain(order, results, real.halves[a])[0]:+.2f} over Solved, the other half says"
                 f" {real.gain(order, results, real.halves[1 - a])[0]:+.2f}"
             )
+    held = holders(h, len(real.ids)).max(0)
     big = Bench(world, setups, h, TEST)
     base = won(big.edge(big.bags(results)))
     print(f"{saved['name']}: Solved wins {100 * base.mean():.1f}% of {len(base)} games")
@@ -367,9 +394,10 @@ def finish(h):
             f"  {kind}: simulated games {100 * w.mean():.1f}%, {100 * d.mean():+.1f} ± {196 * se:.1f}"
             f" | real players' numbers {gain:+.1f} ± {error:.1f}"
         )
-        a, b = ({catalog[i].name for i in r[-1].held} for r in (results, res))
-        print("    out:", ", ".join(sorted(a - b)), "| in:", ", ".join(sorted(b - a)))
-        print("    order:", " > ".join(catalog[r.item.id].name for r in res), flush=True)
+        text = [r.item.name + "".join(f" (sell {s.name})" for s in r.sold) for r in res]
+        print("    order:", " > ".join(text), flush=True)
+        if kind == "real":
+            why(real, res, results, held)
     file.parent.mkdir(exist_ok=True)
     file.write_text(json.dumps(found))
 
@@ -378,4 +406,4 @@ if __name__ == "__main__":
     if sys.argv[1] == "run":
         run(int(sys.argv[2]), sys.argv[3], int(sys.argv[4]), *map(int, sys.argv[5:]))
     else:
-        finish(int(sys.argv[2]))
+        finish(int(sys.argv[2]), *sys.argv[3:])

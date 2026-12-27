@@ -236,10 +236,11 @@ def test_a_player_is_the_same_whoever_else_is_worked_out_with_them():
 
 
 def test_item_values_find_the_truth_and_not_who_was_ahead():
-    """Rich players buy item 0, which does nothing; item 1 truly helps; item 2 truly hurts."""
+    """Rich players buy item 0, which does nothing; item 1 truly helps; item 2 truly hurts; item 3
+    hurts early and helps late."""
     from types import SimpleNamespace
 
-    from values import evidence, known, model
+    from values import LATE, evidence, known, model
 
     rng = np.random.default_rng(5)
     m, truth = 8, np.array([0.0, 0.25, -0.25, 0, 0, 0, 0, 0])
@@ -251,18 +252,21 @@ def test_item_values_find_the_truth_and_not_who_was_ahead():
         chance = np.full((n, m), 0.4)
         chance[:, 0] = 1 / (1 + np.exp(-2 * lead))
         items = (rng.random((n, m)) < chance).astype(np.float32)
-        true = 1 / (1 + np.exp(-(lead + (items - 0.4) @ truth)))
+        t = rng.integers(0, 5, n)
+        grows = 0.3 * LATE[t] * (items[:, 3] - 0.4)
+        true = 1 / (1 + np.exp(-(lead + (items - 0.4) @ truth + grows)))
         said = 1 / (1 + np.exp(-lead))
         y = (rng.random(n) < true) - said
         more = np.column_stack([lead, lead**2] + [rng.normal(0, 1, n)] * 7)
-        t = rng.integers(0, 5, n)
         got.append(evidence(t, np.arange(n) // 3, items, y, said * (1 - said), more, world))
     score, info, noise = (np.stack([g[k] for g in got])[:, None] for k in range(3))
-    value, cov = model(score[0], info[0], noise[0], np.zeros((1, m)), shared=None, own=0.3)
-    assert value[0].argmax() == 1 and value[0].argmin() == 2
+    value, cov = model(score[0], info[0], noise[0], np.zeros((1, m)), 0, None, 0.3, 0.3)
+    assert value[0, :m].argmax() == 1 and value[0, :m].argmin() == 2
+    assert value[0, m:].argmax() == 3
+    assert abs(value[0, m + 3] - value[0, m:].mean() - 0.3 * 7 / 8) < 0.1
     assert abs(value[0, 1] - value[0, 2] - 0.5) < 0.12
-    error = (cov[0, 0, 0] + cov[0, 3, 3] - 2 * cov[0, 0, 3]) ** 0.5
-    assert abs(value[0, 0] - value[0, 3]) < 3 * error  # being ahead is not the item's doing
+    error = (cov[0, 0, 0] + cov[0, 4, 4] - 2 * cov[0, 0, 4]) ** 0.5
+    assert abs(value[0, 0] - value[0, 4]) < 3 * error  # being ahead is not the item's doing
     explained, size, se = known(value, score[1], info[1], noise[1])
     assert explained > 0 and abs(size - 1) < 4 * se
 
@@ -284,3 +288,28 @@ def test_fixed_items_stay_where_the_solved_build_has_them():
         k = [r.item.id for r in walked].index(5)
         paid = walked[k - 1].total_needed if k else 0
         assert before <= paid <= before + 3200  # the first chance from there on
+
+
+def test_dear_items_are_compared_with_the_same_souls_in_cheap_ones():
+    """More souls in items help, but the win model already says so; only the dearest are a bad buy."""
+    from types import SimpleNamespace
+
+    from values import by_price
+
+    rng = np.random.default_rng(8)
+    tier = np.repeat([1, 2, 3, 4], 4)
+    cost = 400.0 * 2**tier
+    world = SimpleNamespace(items=[{"tier": k} for k in tier])
+    n = 60_000
+    items = (rng.random((n, 16)) < 0.4).astype(np.float32)
+    spent = items @ cost / 1e4
+    lead = rng.normal(0, 1, n) + 0.3 * (spent - spent.mean())
+    dear = items[:, tier == 4].sum(1)
+    true = 1 / (1 + np.exp(-(lead - 0.2 * (dear - dear.mean()))))
+    said = 1 / (1 + np.exp(-lead))
+    y = (rng.random(n) < true) - said
+    more = np.column_stack([lead, lead**2, *rng.normal(0, 1, (3, n)), spent])
+    b, noise = by_price(
+        rng.integers(0, 5, n), np.arange(n), items, y, said * (1 - said), more, world, np.zeros(32)
+    )
+    assert (abs(b - [0, 0, -0.2, 0, 0, 0]) < 4 * np.diag(noise) ** 0.5).all() and b[2] < -0.1
