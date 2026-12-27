@@ -1,0 +1,14 @@
+/* Worth trying: everything that only this part of the page uses. Its markup is in worth.js. */
+.wt-items{display:grid;gap:0;margin:14px 0 0;padding:0;list-style:none}
+.wt-items li{display:grid;grid-template-columns:40px minmax(150px,220px) minmax(150px,190px) minmax(0,1fr);gap:2px 18px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
+.wt-items .n1{color:var(--good);font-weight:700}.wt-items p{margin:0}
+.wt{padding:22px 0 6px;border-top:1px solid var(--line)}.wt:first-of-type{margin-top:16px}
+.wt-head{display:flex;gap:14px;align-items:center;margin-bottom:12px}.wt-head p{margin:0}.wt-head h3{font-size:22px;margin:0}
+.wt-head .tag{font-family:"Alegreya Sans",system-ui,sans-serif;vertical-align:middle;margin-left:6px}
+.wt ul{margin:0 0 12px;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:12px 28px}
+.wt li.ch{display:grid;grid-template-columns:40px minmax(0,1fr);gap:11px;line-height:1.35}.wt li.ch p{margin:0}
+.wt details>summary{font:700 17px/1.4 "Alegreya Sans",system-ui,sans-serif;display:inline-block;min-height:44px;padding:9px 14px;margin:0;background:var(--panel);border-radius:6px}
+.wt summary::before{content:"+";display:inline-block;width:1.1em}.wt details[open]>summary::before{content:"–"}
+.wt .tile.new{outline:2px solid var(--ink);outline-offset:-2px}.wt .tile .mark{color:var(--ink);font-weight:700}
+.wt-link{display:inline-block;margin:10px 0 0;padding:9px 0;min-height:42px}
+@media(max-width:700px){.wt-items li{grid-template-columns:40px minmax(0,1fr) auto}.wt-items li p{grid-column:2/-1}.top nav{flex-wrap:wrap}.top nav a{padding:10px 7px;font-size:16px}}

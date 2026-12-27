@@ -18,6 +18,7 @@ BUILDS = config.DATA / "builds"
 TYPES = config.DATA / "types"  # the gun, vitality and spirit builds, kept apart from BUILDS
 LONG = config.DATA / "long"  # how all of those go on in a long game, kept apart from both
 BRAWL = config.DATA / "brawl" / "lists"  # Street Brawl, another game mode with its own matches
+WORTH = config.DATA / "simulation" / "worth_trying.json"  # from a tool of its own, if it was run
 EARLY = 24  # with fewer hours of matches than this, a build that fails only came too early
 
 
@@ -127,7 +128,9 @@ def render_all(client) -> None:
 
     if not (BUILDS / "summary.json").exists():
         raise SystemExit("no builds yet: run `deadlock-solved build` first")
-    page = render.render(client, assets.load(client), BUILDS, config.SITE, TYPES, LONG, BRAWL)
+    page = render.render(
+        client, assets.load(client), BUILDS, config.SITE, TYPES, LONG, BRAWL, WORTH
+    )
     log.info("page written to %s", page)
 
 

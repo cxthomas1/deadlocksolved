@@ -436,7 +436,16 @@ def test_all_runs_every_step_in_order_and_can_do_without_the_extra_ones(monkeypa
     assert calls == [(tmp_path, "assets", tmp_path, cli.TYPES, cli.LONG)]
     monkeypatch.setattr(render, "render", lambda *a: calls.append(a))
     cli.render_all(None)
-    assert calls[1] == (None, "assets", tmp_path, cli.config.SITE, cli.TYPES, cli.LONG, cli.BRAWL)
+    assert calls[1] == (
+        None,
+        "assets",
+        tmp_path,
+        cli.config.SITE,
+        cli.TYPES,
+        cli.LONG,
+        cli.BRAWL,
+        cli.WORTH,
+    )
 
 
 def test_the_page_is_made_even_if_this_fails(monkeypatch):
