@@ -11,7 +11,7 @@ games do not speak against. "real": no fights; what real ranked games say about 
 (`values.py`), at each of the five moments of a game. That takes seconds, so it can try far more.
 
     simulation/swarm.py run <hero> <free|backed|real> <number of the swarm>
-    simulation/swarm.py few <hero>          # the Solved build with one to five items exchanged
+    simulation/swarm.py few <hero>          # the Solved build with up to four changes
     simulation/swarm.py finish <hero>       # compares the winners on 5,000 games nobody has seen
 """
 
@@ -137,20 +137,22 @@ class Real:
         self.names = [catalog[int(i)].name for i in self.ids]
         self.cost = np.array([catalog[int(i)].cost for i in self.ids], float)
 
-    def share(self, results) -> np.ndarray:
-        """How long the average player holds each item, weighed by how open the game still is."""
-        needed = np.array([0] + [r.total_needed for r in results], float)
-        held = np.zeros((len(needed), len(self.ids)))
+    def held(self, results) -> np.ndarray:
+        """How likely a usual player of the hero holds each item of an order, at each moment.
+
+        Only what is paid for counts, so an order that saves up for long pays for that.
+        """
+        needed = np.array([r.total_needed for r in results], float)
+        held = np.zeros((len(needed) + 1, len(self.ids)))
         for i, r in enumerate(results):
             held[i + 1, np.searchsorted(self.ids, r.held)] = 1
-        half = (needed[1:] + needed[:-1]) / 2
-        worth = held @ self.cost
-        out = 0
-        for spent, open_, soul, late in zip(self.spent, self.curve, self.soul, LATE, strict=True):
-            step = np.searchsorted(half, spent, "right")
-            each = np.bincount(step, minlength=len(needed)) / len(spent) * open_
-            now = each @ held
-            out = out + np.concatenate([now, late * now, [soul * each @ worth]])
+        at = [np.searchsorted(needed, s, "right") for s in self.spent]
+        return np.stack([np.bincount(a, minlength=len(held)) / len(a) @ held for a in at])
+
+    def share(self, results) -> np.ndarray:
+        """How long each item is held, weighed by how open the game still is."""
+        now = self.held(results) * self.curve[:, None]
+        out = np.concatenate([now.sum(0), LATE @ now, [self.soul @ (now @ self.cost)]])
         return 100 * out / len(self.curve)
 
     def gain(self, results, solved, value=None):
@@ -403,50 +405,97 @@ def finish(h, *kinds):
     file.write_text(json.dumps(found))
 
 
-def few(h, most=5):
-    """The Solved build with only a few items exchanged: which exchange brings most, then the next."""
+def earliest(h, ids):
+    """Souls in items at which the first tenth of the buyers of each item has bought it."""
+    with np.load(config.DATA / "work" / f"{h}.npz") as z:
+        order = np.lexsort([z["b_t"], z["b_player"]])
+        item, player, own = (z[k][order] for k in ("b_item", "b_player", "b_items"))
+    out = {}
+    for k, i in enumerate(ids):
+        q = np.flatnonzero(item == k)
+        _, first = np.unique(player[q], return_index=True)
+        out[int(i)] = np.quantile(own[q[first]], 0.1) if len(first) >= 50 else np.inf
+    return out
+
+
+def few(h, most=4):
+    """The Solved build with a few changes: the one that brings most, then the next.
+
+    A change exchanges an item or moves one to another place. What at least half of the hero's
+    players own may move but not go, only what one in fifty owns may come in, and nothing comes
+    earlier than the earliest tenth of its buyers get it. Else the hero was hardly ever seen so.
+    """
     _, _, catalog, saved, steps, results, _ = load(h)
     real = Real(h, catalog)
     shop = solved_shop(h, catalog, steps, results, real.spent[-1].max(), "real")
     solved = [s.buy for s in steps]
-    pool = [int(i) for i in real.ids if catalog[int(i)].name not in FARM]
-    file = DATA / "found" / f"{h}.json"
-    found = json.loads(file.read_text())
-    for name, value in (("all players", real.value), *zip(("half 1", "half 2"), real.halves, strict=True)):  # fmt: skip
-        wish = list(solved)
-        print(f"{saved['name']}, numbers of {name}:")
-        for k in range(most):
+    owned = holders(h, len(real.ids)).max(0)
+    core = {int(i) for i, share in zip(real.ids, owned, strict=True) if share >= 0.5}
+    soon = earliest(h, real.ids)
+
+    def places(order):
+        return {r.item.id: s for r, s in zip(order, [0, *(r.total_needed for r in order)], strict=False)}  # fmt: skip
+
+    start = places(results)
+
+    def seen(order):
+        """The changed order stays inside what this hero was really seen with."""
+        at = places(order)
+        early = any(s < min(soon[i], start.get(i, np.inf)) - 100 for i, s in at.items())
+        return core & set(solved) <= set(at) and not early
+
+    farm = {i for i in solved if catalog[i].name in FARM}
+    pool = [
+        int(i)
+        for i, share in zip(real.ids, owned, strict=True)
+        if share >= 0.02 and catalog[int(i)].name not in FARM
+    ]
+    for number, value in ((0, real.value), (10, real.halves[0]), (11, real.halves[1])):
+        wish, text, best = list(solved), [], 0.0
+        for _ in range(most):
             tries = {}
-            for i in pool:
-                if i in wish:
+            for j, old in enumerate(wish):
+                if old in farm:
                     continue
-                for j in range(len(wish)):
-                    if wish[j] in solved and catalog[wish[j]].name not in FARM:
-                        new = [*wish[:j], i, *wish[j + 1 :]]
-                        tries[tuple(new)] = (i, wish[j])
+                rest = [*wish[:j], *wish[j + 1 :]]
+                for k in range(len(wish)):
+                    if k != j:
+                        what = f"{catalog[old].name} {'earlier' if k < j else 'later'}"
+                        tries[(*rest[:k], old, *rest[k:])] = what
+                if old in solved and old not in core:
+                    for i in pool:
+                        if i not in wish:
+                            what = f"{catalog[i].name} for {catalog[old].name}"
+                            tries[(*wish[:j], i, *wish[j + 1 :])] = what
             orders = {w: walk(catalog, shop.order(w)) for w in tries}
-            gains = {w: real.gain(o, results, value)[0] for w, o in orders.items()}
-            wish = max(gains, key=gains.get)
-            a, b = (catalog[i].name for i in tries[wish])
-            gain, error = real.gain(orders[wish], results, value)
-            other = "" if name == "all players" else (
-                f", the other half says {real.gain(orders[wish], results, real.halves[2 - int(name[-1])])[0]:+.1f}"
-            )  # fmt: skip
-            print(f"  {k + 1}. {a} for {b}: {gain:+.1f} ± {error:.1f} over Solved{other}")
-            if name == "all players":
-                found["best"][f"few {k + 1}"] = [
-                    [s.buy, list(s.sell), s.slots] for s in shop.order(wish)
-                ]
-            wish = list(wish)
-        text = [r.item.name + "".join(f" (sell {s.name})" for s in r.sold) for r in orders[tuple(wish)]]  # fmt: skip
-        print("  order:", " > ".join(text), flush=True)
-    file.write_text(json.dumps(found))
+            gains = {w: real.gain(o, results, value)[0] for w, o in orders.items() if seen(o)}
+            top = max(gains, key=gains.get)
+            if gains[top] < best + 0.1:
+                break
+            wish, best = list(top), gains[top]
+            text.append([tries[top], *map(float, real.gain(orders[top], results, value))])
+        order = shop.order(wish)
+        out = {"made_from": real.mark, "rounds": 1, "changes": text}
+        out["top"] = [[[s.buy, list(s.sell), s.slots] for s in order]]
+        (FOLDER / f"{h}_few_{number}.json").write_text(json.dumps(out))
+        if number:
+            other = real.gain(walk(catalog, order), results, real.halves[11 - number])[0]
+            print(f"  from half {number - 9}: {best:+.1f}, the other half says {other:+.1f}")
+            continue
+        print(f"{saved['name']}:")
+        for what, gain, error in text:
+            print(f"  {what}: {gain:+.1f} ± {error:.1f} over Solved")
+        names = [
+            r.item.name + "".join(f" (sell {s.name})" for s in r.sold) for r in walk(catalog, order)
+        ]
+        print("  order:", " > ".join(names), flush=True)
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "run":
         run(int(sys.argv[2]), sys.argv[3], int(sys.argv[4]), *map(int, sys.argv[5:]))
     elif sys.argv[1] == "few":
-        few(int(sys.argv[2]))
+        for hero in sys.argv[2:]:
+            few(int(hero))
     else:
         finish(int(sys.argv[2]), *sys.argv[3:])

@@ -313,3 +313,16 @@ def test_dear_items_are_compared_with_the_same_souls_in_cheap_ones():
         rng.integers(0, 5, n), np.arange(n), items, y, said * (1 - said), more, world, np.zeros(32)
     )
     assert (abs(b - [0, 0, -0.2, 0, 0, 0]) < 4 * np.diag(noise) ** 0.5).all() and b[2] < -0.1
+
+
+def test_an_item_counts_only_once_it_is_paid_for():
+    from types import SimpleNamespace as Row
+
+    from swarm import Real
+
+    real = Real.__new__(Real)
+    real.ids = np.array([1, 2])
+    real.spent = np.array([[700, 700], [900, 3900], [4000, 4000]])  # two players, three moments
+    results = [Row(total_needed=800, held=(1,)), Row(total_needed=4000, held=(1, 2))]
+    held = real.held(results)
+    assert held.tolist() == [[0, 0], [1, 0], [1, 1]]

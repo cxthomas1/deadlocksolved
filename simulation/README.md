@@ -34,6 +34,15 @@ they won than their match state said, at five moments, and that is explained by 
 Three sources, each pulled toward the one before: Street Brawl (chance decides who holds what), the
 item on all heroes, the item on this hero. Added to that: worth early and late, many cheap items or
 few dear ones for the same souls, souls left unspent. Items for farming stay as in the Solved build.
+An item counts from the moment it is paid for.
+
+**The careful version (`few`).** The Solved build with up to four changes, best one first. What half
+of the hero's players own may move but not go, only what one in fifty owns may come in, and nothing
+comes earlier than the earliest tenth of its buyers get it. So it stays near what was really played.
+
+**The honest number (`followers.py`).** Each build is made from one half of the players and valued by
+the other half. Then it is measured, over all heroes, how much a build close to Solved wins beyond
+the sum of its items. A new build gives that up, so it is taken off.
 
 ## Commands
 
@@ -54,8 +63,8 @@ $P simulation/drafts.py "Healbane"       # is an item good against anybody, and 
 $P simulation/swarm.py run 88 real 0     # one swarm; other numbers start from other builds
 $P simulation/swarm.py run 88 real 10    # 10 and 11: made from one half of the players each
 $P simulation/swarm.py finish 88         # the winners against the Solved build
-$P simulation/swarm.py few 88            # the Solved build with one to five items exchanged
-$P simulation/followers.py 88            # do real players close to the new build win more?
+$P simulation/swarm.py few 88            # the Solved build with up to four changes
+$P simulation/followers.py few 88 2 11   # the honest number for each; best with all heroes
 $P simulation/doubt.py 88                # simulated fights again, with other guesses
 ```
 
