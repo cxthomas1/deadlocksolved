@@ -8,11 +8,13 @@ import math
 from pathlib import Path
 
 from . import icons
+from . import worth as worth_file
 from .assets import Assets
 
 log = logging.getLogger(__name__)
 TEMPLATE = Path(__file__).with_name("page.html")
 BRAWL_LOOK = [Path(__file__).with_name(f"brawl.{kind}") for kind in ("css", "js")]
+WORTH_LOOK = [Path(__file__).with_name(f"worth.{kind}") for kind in ("css", "js")]
 
 
 def _rounded(x, digits=4):
@@ -110,6 +112,7 @@ def page_data(
     types: Path | None = None,
     long: Path | None = None,
     brawl: Path | None = None,
+    worth: Path | None = None,
 ) -> dict:
     summary = json.loads((builds / "summary.json").read_text())
     type_facts, by_type = load_extra(types, summary["built_at"])
@@ -135,6 +138,8 @@ def page_data(
         log.warning("%d builds without their long part, run `deadlock-solved long`", n)
     heroes.sort(key=lambda h: h["name"])
     extra = {"types": type_facts, "long": long_facts, "brawl": load_brawl(brawl, assets)}
+    ideas = worth_file.load(worth, summary["built_at"], heroes, assets.catalog.items, assets.heroes)
+    extra["worth"] = ideas  # from a tool of its own; empty without its file
     items = assets.catalog.items.items()
     abilities = {a for sig in assets.signature.values() for a in sig}
     return {
@@ -191,14 +196,17 @@ def render(
     types: Path | None = None,
     long: Path | None = None,
     brawl: Path | None = None,
+    worth: Path | None = None,
 ) -> Path:
-    data = page_data(assets, builds, types, long, brawl)
+    data = page_data(assets, builds, types, long, brawl, worth)
     css = _icons(client, assets, data)
     # "</" inside a script element could end it early.
     text = json.dumps(_rounded(data), separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
     page = TEMPLATE.read_text()
     look = [f.read_text() if "brawl" in data else "" for f in BRAWL_LOOK]
     page = page.replace("/*BRAWL_CSS*/", look[0]).replace("/*BRAWL_JS*/", look[1])
+    look = [f.read_text() if "worth" in data else "" for f in WORTH_LOOK]
+    page = page.replace("/*WORTH_CSS*/", look[0]).replace("/*WORTH_JS*/", look[1])
     page = page.replace("/*ICONS*/", css).replace("/*DATA*/", text)
     site.mkdir(parents=True, exist_ok=True)
     out = site / "index.html"

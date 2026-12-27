@@ -83,6 +83,8 @@ A full run takes about 25 minutes the first time (15 of them downloading). No ke
 | `brawl_games.py` | Street Brawl matches: half-hour windows -> `data/brawl/matches/`, and reading them |
 | `brawl.py` | Street Brawl: what every item is worth -> `data/brawl/lists/*.json` |
 | `brawl.js`, `brawl.css` | how the Street Brawl part looks, put into the page if there are lists |
+| `worth.py` | checks the one file that the page takes from the Simulation; the page goes without it if anything is off |
+| `worth.js`, `worth.css` | how "Worth trying" looks, put into the page if that file is good |
 | `icons.py` | item, ability and hero pictures as image sheets inside the page |
 | `render.py`, `page.html` | `site/index.html`, one self-contained page |
 | `cli.py` | the commands above |
@@ -277,6 +279,22 @@ ends up owning, that is about timing, not about whether the item is good. Say so
 
 Never rank by raw win rate: it mostly measures who was already ahead.
 
+### Simulation (`simulation/`)
+
+**A separate tool** (owner's rule): it looks for builds that nobody plays yet. Read
+`simulation/README.md` before touching it. Nothing in `src/` imports it, it changes no build, no
+command runs it, and it writes only to `data/simulation/`; `test_simulation.py` checks this. Only here
+may numbers from other Deadlock sources be used (game files, wiki). Normal ranked games only. To take
+it out, delete `simulation/` and `tests/test_simulation.py`.
+
+**"Worth trying" on the page** (owner's yes on 27 December 2026) is the only thing the page shows from
+it. `render` reads the finished file `data/simulation/worth_trying.json` if it is there, whole, made
+for these very builds and fits the orders on the page. Otherwise the page is as before (`worth.py`,
+`test_worth.py`). Its numbers come from the same ranked matches as the builds, never from simulated
+fights or Street Brawl, and it stays marked as not proven: at the top, on every hero and on every
+link. After a patch the part is gone until the Simulation is run again (its README says how). Nothing
+else from the Simulation goes on the page unless the owner says so.
+
 ## Things that are easy to get wrong
 
 - **Free event items.** The Broker event (from 2026-12-22) hands out free items in ranked. Matches
@@ -302,14 +320,18 @@ Never rank by raw win rate: it mostly measures who was already ahead.
 
 ## What was added later, and how to take it out
 
-The owner's names for the two:
+The owner's names:
 
 - **Version 1** is commit `74122e3`: the builds that players really use, nothing else.
 - **Version 2** is merge commit `c6c2c7b`: the same builds plus everything in the table below. The
-  owner's Deadlock Solved page shows it since 25 December 2026.
+  owner's Deadlock Solved page showed it from 25 December 2026.
+- **Version 3** is merge commit `6c8b2d3`: version 2 plus Street Brawl. The page shows it since 26
+  December 2026.
+- **Version 4** is version 3 plus "Worth trying", and the Simulation as a tool of its own.
 
 "Go back to version 1" means the "Everything" line below for the code, then `render` for the page.
-Use these names with the owner, not commit numbers.
+"Go back to version 2" means taking out version 4 and then Street Brawl, see below. "Go back to
+version 3" means taking out version 4. Use these names with the owner, not commit numbers.
 
 This is what version 2 added, oldest first. Each part was tested to undo cleanly, newest first.
 
@@ -320,9 +342,15 @@ This is what version 2 added, oldest first. Each part was tested to undo cleanly
 | `2c9e8ee` | that part is called Luxury and is the last stage; the front page starts with the heroes |
 | `0f78d43` | keeps working when a hero is released mid-patch (`roster.py`) |
 
-**Added after version 2:** Street Brawl, commits `c394f95`, `3dee613` and `d06934c` and later ones
-that name it. The owner said yes to it on 26 December 2026, for `main` and for their main page. To
-take it out: `git revert` those, newest first, then `render`. Deleting `data/brawl/lists` and running `render` also takes it off the page.
+**What version 4 added:** the folder `simulation/` with its test, and "Worth trying": `worth.js`,
+`worth.css`, `worth.py` and its call in `render.py`, one path in `cli.py`, four lines in `page.html`,
+one in `pyproject.toml`, and `test_worth.py`. Deleting `data/simulation/worth_trying.json` and running `render` takes it off the
+page. For the code, revert the merge of version 4 (`git revert -m 1`). No build depends on it.
+
+**What version 3 added:** Street Brawl, commits `c394f95`, `3dee613`, `d06934c` and `e8061a0`. To take
+it out: first take out version 4 as above (they share lines), then `git revert` those four, newest
+first, then `render`; tried, it gives back exactly the code of version 2. Deleting `data/brawl/lists` and running `render` also takes it off the page. To
+take out parts of version 2, take out Street Brawl first:
 
 - Only the step for new heroes: `git revert 0f78d43`. Without it, a hero released mid-patch stops
   all builds.
