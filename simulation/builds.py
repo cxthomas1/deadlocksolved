@@ -20,7 +20,15 @@ from deadlock_solved.economy import Step, walk
 
 class Bench:
     def __init__(
-        self, world: World, setups: Setups, hero_id: int, games=5000, seed=0, skip=0, times=range(5)
+        self,
+        world: World,
+        setups: Setups,
+        hero_id: int,
+        games=5000,
+        seed=0,
+        skip=0,
+        times=range(5),
+        draw=None,
     ):
         self.w, self.h = world, world.at[hero_id]
         found = np.flatnonzero(
@@ -40,7 +48,7 @@ class Bench:
             items = setups.items[t, self.games].reshape(n * 12, -1)
             levels = setups.levels[t, self.games].reshape(-1, 4)
             souls = setups.souls[t, self.games].ravel()
-            luck, aim = draw_luck(np.random.default_rng([seed, t]), n)
+            luck, aim = draw_luck(np.random.default_rng([seed if draw is None else draw, t]), n)
             side = world.sim.players(hero, items, levels, souls, luck)
             mine = {
                 "items": items[self.rows],

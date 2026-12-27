@@ -51,7 +51,7 @@ class Rules:
     late_by: float = 5.0  # seconds they come late, on average
     shield: float = 8.0  # seconds a barrier lasts
     move: float = 0.02  # damage avoided per m/s of speed
-    press: float = 0.3  # how often an active item does what it could, next to always
+    press: float = 0.15  # how often an active item does what it could, next to always
     abilities: bool = True  # False: everybody plays without abilities (for tests)
 
 
@@ -313,11 +313,11 @@ class Simulator:
         every = np.full(len(rows), float(a["every"]))
         if a["cd"]:
             every *= 1 - c["off"]["icdr" if a["item"] else "cdr"][rows]
-        over = a.get("over", 0) or 0
-        if not a["item"] and (over or a["kind"] in CONTROL):
+        over = np.full(len(rows), float(a.get("over", 0) or 0))
+        if not a["item"] and (a.get("over") or a["kind"] in CONTROL):
             longer = 1 + own[rows, S["dur"]] / 100
             amount = amount * longer
-            over = over * float(longer.mean())
+            over = over * longer
         ready = np.minimum(r.apart / every, 1)
         if a["needs"] == "cast":
             amount = amount * r.casting
@@ -431,17 +431,22 @@ class Simulator:
             return
         u = luck[rows]
         wait = u[:, 1, a["key"] % SLOTS] * (3.0 if needs == "cast" else np.minimum(every, 6))
-        length = 1 if kind == "shield" else max(int(np.ceil(over / r.step)), 1)
+        length = np.maximum(np.ceil(over / r.step), 1).astype(int)
+        if kind == "shield":
+            length[:] = 1
         stock = self._charges(a, rows, c)
-        extra = int(np.ceil(stock.max()))
-        for j in range(extra + int(r.seconds / max(every.min(), 1))):
-            t = arrive + first + wait + (j * 1.5 if j < extra else (j - extra + 1) * every)
-            chance = a["hit"] * a.get("up", 1) * ready
-            if j < extra:
-                chance = chance * np.clip(stock - j, 0, 1)
-            ok = (u[:, 0, (a["key"] + j) % SLOTS] < chance) & (t < r.seconds)
+        chance = a["hit"] * a.get("up", 1) * ready
+        # What is ready at the start, then what comes off cooldown. Each use has luck of its own,
+        # which must not depend on who else is in this call: builds are compared with equal luck.
+        uses = [(j, j * 1.5, np.clip(stock - j, 0, 1)) for j in range(int(np.ceil(stock.max())))]
+        uses += [
+            (4 + j, j * every, 1.0) for j in range(1, 1 + int(r.seconds / max(every.min(), 1)))
+        ]
+        for j, later, share in uses:
+            t = arrive + first + wait + later
+            ok = (u[:, 0, (a["key"] + j) % SLOTS] < chance * share) & (t < r.seconds)
             if ok.any():
-                put(rows[ok], np.ceil(t[ok] / r.step).astype(int), length, amount[ok])
+                put(rows[ok], np.ceil(t[ok] / r.step).astype(int), length[ok], amount[ok])
 
     def fight(self, side: Side, aim) -> np.ndarray:
         """12 players per fight, team 0 first. Returns the health each team has left, (fights, 2)."""

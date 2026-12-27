@@ -53,6 +53,24 @@ def veto(saved, lists, catalog, ids):
     return may, stay
 
 
+def total(saved, brawl, new, old):
+    """All item numbers of one build minus those of another: (source, points, error, items known)."""
+    out = []
+    for source in ("ranked", "Street Brawl"):
+        mean = var = known = 0
+        for i in new ^ old:
+            if source == "ranked":
+                r, _ = ranked(saved, i)
+                x = (r["mean"], r["sd"]) if r else None
+            else:
+                x = (brawl[i]["worth"], brawl[i]["sd"]) if i in brawl else None
+            if x:
+                mean, var = mean + x[0] * (1 if i in new else -1), var + x[1] ** 2
+                known += 1
+        out.append((source, mean, 1.96 * var**0.5, known))
+    return out
+
+
 def main(heroes):
     catalog = assets.load(config.make_client()).catalog
     for h in heroes:
@@ -64,6 +82,11 @@ def main(heroes):
         for kind, steps in found["best"].items():
             new = {b for b, _, _ in steps}
             print(f"{found['name']} ({kind}): {len(new - old)} items in, {len(old - new)} out")
+            for source, mean, error, known in total(saved, brawl, new, old):
+                print(
+                    f"   all exchanged items together, {source}: {mean:+.1f} ± {error:.1f}"
+                    f" ({known} of {len(new ^ old)} known)"
+                )
             for mark, items in (("in", new - old), ("out", old - new)):
                 for i in sorted(items, key=lambda i: catalog[i].cost):
                     e, rate = ranked(saved, i)

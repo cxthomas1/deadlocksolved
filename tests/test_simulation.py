@@ -131,7 +131,10 @@ def test_it_writes_only_to_its_own_folder():
         text = f.read_text()
         for m in re.finditer(r"(write_text|savez\w*|write_table|mkdir)\(", text):
             around = text[max(m.start() - 40, 0) : m.end() + 60]
-            assert re.search(r"\bDATA\b|folder|OUT|path|file", around), (f.name, around)
+            assert re.search(r"\bDATA\b|folder|OUT|path|file", around, re.IGNORECASE), (
+                f.name,
+                around,
+            )
             assert "config.DATA" not in around, (f.name, around)
 
 
@@ -167,3 +170,117 @@ def test_written_effects_use_known_words():
         for a in r.get("acts", []):
             assert a["kind"] in kinds, a
             assert 0 <= a["hit"] <= 1 and a["every"] > 0, a
+
+
+def test_the_shop_turns_any_wish_into_a_legal_order():
+    """The swarm mixes orders at random; whatever comes out must be possible in the game."""
+    from swarm import Breeder, Shop
+
+    from deadlock_solved.economy import Catalog, Item, Step, walk
+
+    rng = np.random.default_rng(3)
+    kinds = ("weapon", "vitality", "spirit")
+    items = []
+    for i in range(1, 91):
+        tier = 1 + (i - 1) // 24
+        parts = (int(rng.integers(1, 25)),) if tier > 1 and rng.random() < 0.4 else ()
+        items.append(
+            Item(i, f"item {i}", 400 * 2**tier, tier, kinds[i % 3], parts, bool(rng.random() < 0.3))
+        )
+    catalog = Catalog(items)
+    steps = [Step(1, slots=9), Step(30, slots=10), Step(60, slots=12)]
+    shop = Shop(catalog, list(zip(steps, walk(catalog, steps), strict=True)), 45_000)
+    breed = Breeder(catalog, [i.id for i in items], rng)
+    pool = [breed.stranger() for _ in range(60)]
+    sold = 0
+    for _ in range(300):
+        a, b = (pool[k] for k in rng.integers(0, len(pool), 2))
+        order = shop.order(breed.child(a, b))
+        walked = walk(catalog, order)
+        assert not any(r.problems for r in walked)
+        assert walked[-1].total_needed >= 40_000  # it says what to buy until the end
+        sold += sum(len(s.sell) for s in order)
+    assert sold > 0
+
+
+def test_a_player_is_the_same_whoever_else_is_worked_out_with_them():
+    """Builds are compared with equal luck, so nothing may depend on the rest of the group."""
+    level = {
+        "stats": [{"stat": "charges", "v": 1, "up": 1}, {"stat": "dur", "v": 40, "up": 1}],
+        "acts": [
+            {"kind": "spirit", "v": 90, "every": 6, "cd": True, "over": 3, "n": 2, "hit": 0.6, "needs": "cast"},
+            {"kind": "stun", "v": 1, "every": 9, "cd": True, "n": 1, "hit": 0.5, "needs": "cast"},
+        ],
+    }  # fmt: skip
+    heroes = [hero(1), hero(2)]
+    heroes[1]["abilities"][0]["charges"] = True
+    plain = {"levels": [{**level, "stats": []}] * 4}
+    rich = {"levels": [level] * 4}
+    abilities = {
+        str(h["id"]): {"abilities": {str(k): (rich if h["id"] == 2 else plain) for k in range(4)}}
+        for h in heroes
+    }
+    fx = Effects(ITEMS, abilities, [1, 2, 3, 4, 5], heroes)
+    sim = Simulator(fx, Guns(heroes), [1, 0, 1, 1, 2], COST)
+    n = 40
+    luck, _ = draw_luck(np.random.default_rng(1), n)
+    who = np.arange(n * 12) % 2
+    items = np.random.default_rng(2).random((n * 12, 5)) < 0.5
+    levels, souls = np.full((n * 12, 4), 3), np.full(n * 12, 9000.0)
+    hp = np.full(n * 12, 1500.0)
+    all_of_them = sim.players(who, items, levels, souls, luck, hp)
+    k = np.flatnonzero(who == 0)
+    alone = sim.players(who[k], items[k], levels[k], souls[k], luck[k], hp[k])
+    for name in alone.keys:
+        np.testing.assert_allclose(getattr(alone, name), getattr(all_of_them, name)[k], atol=1e-3)
+
+
+def test_item_values_find_the_truth_and_not_who_was_ahead():
+    """Rich players buy item 0, which does nothing; item 1 truly helps; item 2 truly hurts."""
+    from types import SimpleNamespace
+
+    from values import evidence, known, model
+
+    rng = np.random.default_rng(5)
+    m, truth = 8, np.array([0.0, 0.25, -0.25, 0, 0, 0, 0, 0])
+    world = SimpleNamespace(items=[{"tier": 1}] * m)
+    got = []
+    for _ in range(2):  # one half of the players finds the values, the other half checks them
+        n = 30_000
+        lead = rng.normal(0, 1, n)
+        chance = np.full((n, m), 0.4)
+        chance[:, 0] = 1 / (1 + np.exp(-2 * lead))
+        items = (rng.random((n, m)) < chance).astype(np.float32)
+        true = 1 / (1 + np.exp(-(lead + (items - 0.4) @ truth)))
+        said = 1 / (1 + np.exp(-lead))
+        y = (rng.random(n) < true) - said
+        more = np.column_stack([lead, lead**2] + [rng.normal(0, 1, n)] * 7)
+        t = rng.integers(0, 5, n)
+        got.append(evidence(t, np.arange(n) // 3, items, y, said * (1 - said), more, world))
+    score, info, noise = (np.stack([g[k] for g in got])[:, None] for k in range(3))
+    value, cov = model(score[0], info[0], noise[0], np.zeros((1, m)), shared=None, own=0.3)
+    assert value[0].argmax() == 1 and value[0].argmin() == 2
+    assert abs(value[0, 1] - value[0, 2] - 0.5) < 0.12
+    error = (cov[0, 0, 0] + cov[0, 3, 3] - 2 * cov[0, 0, 3]) ** 0.5
+    assert abs(value[0, 0] - value[0, 3]) < 3 * error  # being ahead is not the item's doing
+    explained, size, se = known(value, score[1], info[1], noise[1])
+    assert explained > 0 and abs(size - 1) < 4 * se
+
+
+def test_fixed_items_stay_where_the_solved_build_has_them():
+    from swarm import Shop
+
+    from deadlock_solved.economy import Catalog, Item, Step, walk
+
+    catalog = Catalog(
+        Item(i, f"item {i}", 800 * 2 ** (i % 3), 1 + i % 3, "spirit") for i in range(1, 31)
+    )
+    steps = [Step(1, slots=9), Step(3, slots=9), Step(5, slots=9), Step(6, slots=10)]
+    solved = list(zip(steps, walk(catalog, steps), strict=True))
+    shop = Shop(catalog, solved, 30_000, must={5})
+    before = solved[1][1].total_needed
+    for wish in ([5, *range(6, 31)], list(range(30, 5, -1))):
+        walked = walk(catalog, shop.order(wish))
+        k = [r.item.id for r in walked].index(5)
+        paid = walked[k - 1].total_needed if k else 0
+        assert before <= paid <= before + 3200  # the first chance from there on
