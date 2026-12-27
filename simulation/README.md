@@ -73,7 +73,29 @@ $P simulation/doubt.py 88                # simulated fights again, with other gu
 
 ## State
 
-The first swarms for Seven, Dynamo and Baba are done and under review. No result counts yet.
+Results of 27 December 2026, patch of that week. Points are wins more per 100 games than with the Solved
+build, at a usual moment, from real ranked games (never from the simulated fights).
+
+- **Fights alone find nothing that holds.** Their builds win 72 to 78% of the simulated games and look
+  *worse* than Solved in real ones: Seven -1.5, Dynamo -2.0, Baba -6.8 points.
+- **Full new builds (`real`)**: +2.9 on average on paper. But **nobody has ever played them**: of 49,000
+  Seven games not one had five of the new items at 20 minutes. Seven +2.2 ± 2.1, Dynamo +2.9 ± 2.2,
+  Baba +0.4 ± 1.8. Two independent reviewers advise against handing them out.
+- **Careful builds (`few`)**: +1.0 on average. Seven +0.8 ± 1.3, Dynamo +1.6 ± 1.5, Baba +0.8 ± 1.5:
+  only just clear of the error for Dynamo, and not in the second split (+1.1 ± 1.5).
+- Five items make up half of all changes: Enchanter's Emblem, Dispel Magic, Spirit Resilience, Greater
+  Expansion, Healbane. So this is mostly one finding about items, not 44 about heroes.
+- Leaving the Solved build costs more than its items say: 0.6 points for a careful build, 1.2 for a full
+  one. The Solved builds are better than the sum of their parts.
+
+- **Which heroes?** Not known well. With the players split in halves another way (`>> 13` instead of
+  `>> 7` in `values.py` and `followers.py`) the average stays (+0.9), but 7 heroes are clear instead
+  of 15. All 7 are clear both times: Ivy, Sinclair, Warden, Deadman Danny, Vindicta, Wraith, Drifter.
+  Heroes differ no more from each other than luck alone would make them.
+
+Open doubts: items sold long ago still say a little about who wins, which they should not. The first ten
+minutes and everything after 30 are not judged. Weapon Shielding, Bullet Resilience, Dispel Magic and
+Juggernaut are answers to certain enemies. Only real games prove a build.
 
 ## What it cannot see
 

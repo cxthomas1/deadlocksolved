@@ -277,6 +277,15 @@ ends up owning, that is about timing, not about whether the item is good. Say so
 
 Never rank by raw win rate: it mostly measures who was already ahead.
 
+### Simulation (`simulation/`)
+
+**A separate tool** (owner's rule): it looks for builds that nobody plays yet. Read
+`simulation/README.md` before touching it. Nothing in `src/` imports it, it changes no build and no
+page, and it writes only to `data/simulation/`; `test_simulation.py` checks this. Only here may
+numbers from other Deadlock sources be used (game files, wiki). Normal ranked games only. Nothing
+from it goes on the page unless the owner says so. To take it out, delete `simulation/` and
+`tests/test_simulation.py`.
+
 ## Things that are easy to get wrong
 
 - **Free event items.** The Broker event (from 2026-12-22) hands out free items in ranked. Matches
