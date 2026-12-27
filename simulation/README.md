@@ -87,7 +87,6 @@ build, at a usual moment, from real ranked games (never from the simulated fight
   Expansion, Healbane. So this is mostly one finding about items, not 44 about heroes.
 - Leaving the Solved build costs more than its items say: 0.6 points for a careful build, 1.2 for a full
   one. The Solved builds are better than the sum of their parts.
-
 - **Which heroes?** Not known well. With the players split in halves another way (`>> 13` instead of
   `>> 7` in `values.py` and `followers.py`) the average stays (+0.9), but 7 heroes are clear instead
   of 15. All 7 are clear both times: Ivy, Sinclair, Warden, Deadman Danny, Vindicta, Wraith, Drifter.
