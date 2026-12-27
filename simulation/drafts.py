@@ -108,12 +108,12 @@ def tally(wanted):
     return whole, drafts, times
 
 
-def versus(pairs):
-    """Items against teams without and with one enemy hero. pairs: (item name, hero id)."""
-    out = Tally(len(pairs), 2)
-    for ids, x, f, args in games([name for name, _ in pairs]):
-        there = f[:, np.searchsorted(ids, [h for _, h in pairs])]
-        out.add(x, there.astype(int), *args)
+def versus(name, teams):
+    """One item against teams without and with any of some enemy heroes, for each list of heroes."""
+    out = Tally(len(teams), 2)
+    for ids, x, f, args in games([name] * len(teams)):
+        there = [f[:, np.searchsorted(ids, team)].max(1) for team in teams]
+        out.add(x, np.stack(there, 1).astype(int), *args)
     return out
 
 

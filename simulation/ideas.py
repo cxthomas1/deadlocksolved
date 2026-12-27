@@ -70,8 +70,12 @@ def hero(h, saved, catalog, ids, tests):
     four = quarters(h, [s.buy for s in steps], ids)
 
     def into(i):
-        """The item it is only a part of, if the new order buys that outright."""
-        return next((r.item.id for r in after if i in catalog.ancestors(r.item.id)), None)
+        """The item it is only a part of, if the new order buys that outright instead."""
+        for r in before:
+            if i in {m.id for m in r.merged}:
+                whole = any(x.item.id == r.item.id and not x.merged for x in after)
+                return r.item.id if whole else None
+        return None
 
     rows = [
         {"item": i, "at": new[i], "for": instead[i], "into": into(instead[i]), "sure": all(i in new_ and instead[i] in gone for new_, gone, _ in four)}
@@ -105,29 +109,26 @@ def hero(h, saved, catalog, ids, tests):
     }
 
 
-def against(items, builds, usual, catalog):
-    """For items that only pay off against some teams: the enemy heroes against whom they do.
+def against(item, builds, usual):
+    """For an item that only pays off against some teams: the enemy heroes against whom it does.
 
-    Asked are the heroes that make players buy the item most, by what the builds on the page say,
-    each hero once. Kept is who makes it worth something for sure, and clearly more than others do.
+    All heroes are asked. Kept is who makes it worth something for sure, and clearly more than teams
+    without that hero do. With 44 questions luck alone passes a usual test twice, so the bar is
+    higher: 2.5 standard errors. `skip`: against teams with none of them it is worth nothing sure.
     """
-    asked = []
-    for i in items:
-        pull = Counter()
-        for b in builds.values():
-            seen = {f["hero"]: f["lift"] - 1 for s in b["styles"] for r in s.get("counters", []) if r["item"] == i for f in r["heroes"]}  # fmt: skip
-            pull.update(seen)
-        asked += [(i, h) for h, _ in pull.most_common(4)]
-    out = {i: [] for i in items}
-    if asked:
-        worth = versus([(catalog[i].name, int(h)) for i, h in asked])
-        for k, (i, h) in enumerate(asked):
-            (without, with_), (other, sd) = worth.result(k)
-            name = builds[str(h)]["name"] if str(h) in builds else h
-            print(f"{catalog[i].name} against {name}: {usual * with_:+.1f} ± {1.96 * usual * sd:.1f}, else {usual * without:+.1f}")  # fmt: skip
-            if with_ > 1.96 * sd and with_ - without > 1.645 * np.hypot(other, sd):
-                out[i].append(h)
-    return out
+    every = sorted(map(int, builds))
+    worth, found = versus(item.name, [[h] for h in every]), []
+    for k, h in enumerate(every):
+        (without, with_), (other, sd) = worth.result(k)
+        if with_ > 1.96 * sd and with_ - without > 2.5 * np.hypot(other, sd):
+            found.append((with_ - without, h))
+            print(f"{item.name} against {builds[str(h)]['name']}: {usual * with_:+.1f} ± {1.96 * usual * sd:.1f}, else {usual * without:+.1f}")  # fmt: skip
+    foes = [h for _, h in sorted(found, reverse=True)[:4]]
+    if not foes:
+        return {"foes": [], "skip": False}
+    (without, with_), (other, sd) = versus(item.name, [foes]).result(0)
+    print(f"{item.name} against any of them: {usual * with_:+.1f} ± {1.96 * usual * sd:.1f}, none: {usual * without:+.1f} ± {1.96 * usual * other:.1f}")  # fmt: skip
+    return {"foes": foes, "skip": bool(without < 1.96 * other)}
 
 
 def persons(parts, hero):
@@ -184,18 +185,12 @@ def near(builds, catalog, world):
     return out
 
 
-def all_new(h, idea, saved, catalog, world):
-    """Share of the hero's players who, at 25:00, hold every new item that is due by then."""
+def all_new(h, idea, world):
+    """Share of the hero's players who hold every item that comes in, at 25:00."""
     parts = [dict(np.load(f)) for f in sorted(PARTS.glob("part_*.npz"))]
     t, _, items, *_ = rows(parts, int(h), world)
-    items = items[t == 3]
-    spent = items @ world.cost
-    _, solved = order_of(catalog, saved["styles"][idea["style"]]["path"])
-    changed = walk(catalog, [Step(p["item"], tuple(p["sell"])) for p in idea["path"]])
-    ids = np.array(world.ids)
-    fresh = bags(changed, spent, ids) > bags(solved, spent, ids)
-    has = (fresh * items).sum(1) == fresh.sum(1)
-    return float(has[fresh.any(1)].mean())
+    new = np.isin(world.ids, [c["item"] for c in idea["changes"] if "for" in c])
+    return float(items[t == 3][:, new].all(1).mean())
 
 
 def together(tests):
@@ -240,7 +235,7 @@ def main():
     world = World(measured=False)
     close = near(builds, catalog, world)
     for h, x in heroes.items():
-        x["whole"] = all_new(h, x, builds[h], catalog, world)
+        x["whole"] = all_new(h, x, world)
     whole, drafts, times = tally([catalog[i].name for i in [*top, *sorted(more)]])
     items, picky = [], []
     for k, i in enumerate([*top, *sorted(more)]):
@@ -271,7 +266,7 @@ def main():
         "games": sum(games.values()),
         "items": items,
         # Items that only pay off against some enemy teams, and which heroes make the difference.
-        "answers": against(picky, builds, usual, catalog),
+        "answers": {i: against(catalog[i], builds, usual) for i in picky},
         "near": {"all": together(close.values()), "these": together(close[h] for h in both)},
         "heroes": heroes,
     }

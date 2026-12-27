@@ -101,8 +101,15 @@ def _checked(data: dict, heroes: dict[int, dict], items, names) -> dict:
         | {"worth": pairs(x["worth"], 1), "times": pairs(x["times"], 5)}
         for x in rows(data["items"])
     ]
-    answers = {item(int(i)): rows(foes) for i, foes in data["answers"].items()}
-    if not ideas or not listed or not all(number(h) in names for f in answers.values() for h in f):
+    answers = {
+        item(int(i)): {"foes": rows(x["foes"]), "skip": flag(x["skip"])}
+        for i, x in data["answers"].items()
+    }
+    if (
+        not ideas
+        or not listed
+        or not all(number(h) in names for x in answers.values() for h in x["foes"])
+    ):
         raise ValueError("no heroes, no items, or an enemy hero who is not in the game")
     near = {
         k: {"gap": numbers(x["gap"], 2)} | {g: numbers(x[g], 2) for g in ("changed", "solved")}

@@ -41,7 +41,8 @@ An item counts from the moment it is paid for.
 of the hero's players own may move but not go, only what one in fifty owns may come in, and nothing
 comes earlier than the earliest tenth of its buyers get it. So it stays near what was really played.
 `few` makes one from each half of the players, in two splits, so four in all: these are tested.
-`agreed` makes the one to show, from all players, with only what at least two of those four do too.
+`agreed` makes the one to show, from all players, with only items in, items out and moves
+that at least two of those four have too.
 
 **The honest number (`followers.py`).** Each build is made from one half of the players and valued by
 the other half. Then it is measured, over all heroes, how much a build close to Solved wins beyond
@@ -86,7 +87,7 @@ for s in 1 2; do
   SPLIT=$s $P simulation/followers.py few $ALL        # 1 minute
 done
 $P simulation/swarm.py agreed $ALL       # 1 minute
-$P simulation/ideas.py                   # -> data/simulation/worth_trying.json (5 minutes)
+$P simulation/ideas.py                   # -> data/simulation/worth_trying.json (10 minutes)
 .venv/bin/deadlock-solved render
 ```
 
@@ -102,8 +103,9 @@ stops. The file names the builds it was made for. With newer builds the page lea
 Results of 27 December 2026, patch of that week. Points are wins more per 100 games than with the Solved
 build, at a usual moment, from real ranked games (never from the simulated fights).
 
-- **Fights alone find nothing that holds.** Their builds win 72 to 78% of the simulated games and look
-  *worse* than Solved in real ones: Seven -1.5, Dynamo -2.0, Baba -6.8 points.
+- **Fights alone find nothing that holds.** Their builds win 72 to 78% of the simulated games, but by
+  real games none is better than Solved: Seven -0.4 ± 2.4, Dynamo -1.4 ± 2.3, and Baba's is clearly
+  worse, -6.4 ± 2.8.
 - **Full new builds (`real`)**: +2.9 on average on paper. But **nobody has ever played them**: of 49,000
   Seven games not one had five of the new items at 20 minutes. Seven +2.2 ± 2.1, Dynamo +2.9 ± 2.2,
   Baba +0.4 ± 1.8. Two independent reviewers advise against handing them out. These swarms still used
@@ -122,8 +124,8 @@ build, at a usual moment, from real ranked games (never from the simulated fight
 - **Real players close to a careful build** already win a little more than those close to Solved, with
   the match state held fixed: +0.5 ± 0.2 over all 44 heroes. Always looked at in the half of the
   players that the changed build was not made from (`near` in `ideas.py`). On the 6 alone it is
-  +0.2 ± 0.6, too few games to say. These players only come part of the way: fewer than 1 in 200 hold
-  all new items at 25:00.
+  +0.2 ± 0.6, too few games to say. These players only come part of the way: at most 0.6% hold all
+  new items at 25:00.
 
 Open doubts: items sold long ago still say a little about who wins, which they should not. The first ten
 minutes and everything after 30 are not judged. Weapon Shielding, Bullet Resilience, Dispel Magic and

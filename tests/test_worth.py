@@ -36,7 +36,10 @@ def _file(p, folder, **other):
         "near": {"all": near, "these": near},
         "heroes": {str(hid): idea},
     }
-    data |= {"items": [row | {"times": [[1.0, 0.2]] * 5}], "answers": {str(b): [hid]}}
+    data |= {
+        "items": [row | {"times": [[1.0, 0.2]] * 5}],
+        "answers": {str(b): {"foes": [hid], "skip": True}},
+    }
     file = folder / "worth.json"
     file.write_text(json.dumps(data | other))
     return file, hid
