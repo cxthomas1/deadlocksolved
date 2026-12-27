@@ -11,7 +11,8 @@ games do not speak against. "real": no fights; what real ranked games say about 
 (`values.py`), at each of the five moments of a game. That takes seconds, so it can try far more.
 
     simulation/swarm.py run <hero> <free|backed|real> <number of the swarm>
-    simulation/swarm.py few <hero>          # the Solved build with up to four changes
+    simulation/swarm.py few <hero>          # the Solved build with up to four changes, from halves
+    simulation/swarm.py agreed <hero>       # the one to show, after `few` in both splits
     simulation/swarm.py finish <hero>       # compares the winners on 5,000 games nobody has seen
 """
 
@@ -20,13 +21,14 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+from collections import Counter
 
 import numpy as np
-from arena import DATA, Setups, World, made_from
+from arena import DATA, Setups, World, builds_from, made_from
 from builds import Bench, order_of, won
 from evidence import veto
 from search import improve
-from values import FARM, LATE, holders
+from values import FARM, LATE, SPLIT, VALUES, holders
 
 from deadlock_solved import assets, config
 from deadlock_solved.economy import MAX_ACTIVES, Step, walk
@@ -35,7 +37,7 @@ SIZE, KEEP = 240, 60  # builds in a swarm, and how many of them stay
 ROUNDS = 100
 GAMES, BATCH = 32, 20  # games per round, builds per call
 TEST, CHOOSE = 5000, 640  # games kept away from the swarm: for the result, and to pick the winner
-FOLDER = DATA / "swarm"
+FOLDER = DATA / f"swarm{SPLIT[1]}"
 REAL_ROUNDS = 200
 
 
@@ -125,7 +127,7 @@ class Real:
     """What real ranked games say about a whole order: the sum over the items it holds."""
 
     def __init__(self, h, catalog):
-        with np.load(DATA / "values.npz") as z:
+        with np.load(VALUES) as z:
             k = list(z["hero"]).index(h)
             self.ids, self.spent, self.curve = z["ids"], z["spent"][k], z["curve"][k]
             # Two numbers per item (see `values.py`). The last entry is every soul that is in items.
@@ -133,7 +135,7 @@ class Real:
             self.cov = np.pad(z["cov"][k], (0, 1))
             self.halves = np.column_stack([z["halves"][:, k], np.ones(2)])
             self.soul = z["soul"]
-        self.mark = hashlib.sha256((DATA / "values.npz").read_bytes()).hexdigest()[:16]
+        self.mark = hashlib.sha256(VALUES.read_bytes()).hexdigest()[:16]
         self.names = [catalog[int(i)].name for i in self.ids]
         self.cost = np.array([catalog[int(i)].cost for i in self.ids], float)
 
@@ -418,20 +420,52 @@ def earliest(h, ids):
     return out
 
 
-def few(h, most=4):
+def read(line, ids):
+    """One line of `few`: the item, what it stands in for (or None), and where it moved."""
+    if " for " in line:
+        new, old = line.split(" for ")
+        return ids[new], ids[old], ""
+    name, way = line.rsplit(" ", 1)
+    return ids[name], None, way
+
+
+def quarters(h, solved, ids):
+    """What each of the four builds from half of the players changes: items in, items out, moves."""
+    out = []
+    for split in ("", "_2"):
+        for number in (10, 11):
+            found = json.loads((DATA / f"swarm{split}" / f"{h}_few_{number}.json").read_text())
+            if found["builds"] != builds_from():
+                raise SystemExit("run `few` for all heroes first, in both splits")
+            order = {b for b, *_ in found["top"][0]}
+            lines = [read(c[0], ids) for c in found["changes"]]
+            moves = {(i, way) for i, old, way in lines if old is None}
+            out.append((order - set(solved), set(solved) - order, moves))
+    return out
+
+
+def few(h, agreed=False, most=4):
     """The Solved build with a few changes: the one that brings most, then the next.
 
     A change exchanges an item or moves one to another place. What at least half of the hero's
     players own may move but not go, only what one in fifty owns may come in, and nothing comes
     earlier than the earliest tenth of its buyers get it. Else the hero was hardly ever seen so.
+    Only real games count here: no fight is simulated, and no calibration is needed.
+
+    First two builds are made from one half of the players each. They can be tested on the other
+    half. `agreed`, when both splits are done: the one to show, from all players, but only with
+    items in, items out and moves that at least two of those four builds have too.
     """
-    _, _, catalog, saved, steps, results, _ = load(h)
+    catalog = assets.load(config.make_client()).catalog
+    saved = json.loads((config.DATA / "builds" / f"{h}.json").read_text())
+    steps, results = order_of(catalog, saved["styles"][saved["recommended"]]["path"])
     real = Real(h, catalog)
     shop = solved_shop(h, catalog, steps, results, real.spent[-1].max(), "real")
     solved = [s.buy for s in steps]
     owned = holders(h, len(real.ids)).max(0)
     core = {int(i) for i, share in zip(real.ids, owned, strict=True) if share >= 0.5}
     soon = earliest(h, real.ids)
+    FOLDER.mkdir(parents=True, exist_ok=True)
 
     def places(order):
         return {r.item.id: s for r, s in zip(order, [0, *(r.total_needed for r in order)], strict=False)}  # fmt: skip
@@ -450,7 +484,21 @@ def few(h, most=4):
         for i, share in zip(real.ids, owned, strict=True)
         if share >= 0.02 and catalog[int(i)].name not in FARM
     ]
-    for number, value in ((0, real.value), (10, real.halves[0]), (11, real.halves[1])):
+    into, gone, moved = set(), set(), set()
+    if agreed:
+        four = quarters(h, solved, {i.name: i.id for i in catalog.items.values()})
+        into, gone, moved = (
+            {x for x, n in Counter(x for q in four for x in q[k]).items() if n >= 2}
+            for k in range(3)
+        )
+
+    def backed(wish, move=None):
+        """At least two of the builds from half of the players do this too."""
+        fits = set(wish) - set(solved) <= into and set(solved) - set(wish) <= gone
+        return not agreed or (fits and (move is None or move in moved))
+
+    ways = ((0, real.value),) if agreed else ((10, real.halves[0]), (11, real.halves[1]))
+    for number, value in ways:
         wish, text, best = list(solved), [], 0.0
         for _ in range(most):
             tries = {}
@@ -459,28 +507,28 @@ def few(h, most=4):
                     continue
                 rest = [*wish[:j], *wish[j + 1 :]]
                 for k in range(len(wish)):
-                    if k != j:
-                        what = f"{catalog[old].name} {'earlier' if k < j else 'later'}"
-                        tries[(*rest[:k], old, *rest[k:])] = what
+                    way = "earlier" if k < j else "later"
+                    if k != j and backed(wish, (old, way)):
+                        tries[(*rest[:k], old, *rest[k:])] = f"{catalog[old].name} {way}"
                 if old in solved and old not in core:
                     for i in pool:
-                        if i not in wish:
-                            what = f"{catalog[i].name} for {catalog[old].name}"
-                            tries[(*wish[:j], i, *wish[j + 1 :])] = what
+                        new = (*wish[:j], i, *wish[j + 1 :])
+                        if i not in wish and backed(new):
+                            tries[new] = f"{catalog[i].name} for {catalog[old].name}"
             orders = {w: walk(catalog, shop.order(w)) for w in tries}
             gains = {w: real.gain(o, results, value)[0] for w, o in orders.items() if seen(o)}
-            top = max(gains, key=gains.get)
-            if gains[top] < best + 0.1:
+            top = max(gains, key=gains.get, default=None)
+            if top is None or gains[top] < best + 0.1:
                 break
             wish, best = list(top), gains[top]
             text.append([tries[top], *map(float, real.gain(orders[top], results, value))])
         order = shop.order(wish)
-        out = {"made_from": real.mark, "rounds": 1, "changes": text}
+        out = {"made_from": real.mark, "builds": builds_from(), "rounds": 1, "changes": text}
         out["top"] = [[[s.buy, list(s.sell), s.slots] for s in order]]
         (FOLDER / f"{h}_few_{number}.json").write_text(json.dumps(out))
         if number:
             other = real.gain(walk(catalog, order), results, real.halves[11 - number])[0]
-            print(f"  from half {number - 9}: {best:+.1f}, the other half says {other:+.1f}")
+            print(f"{saved['name']}, from half {number - 9}: {best:+.1f}, the other half says {other:+.1f}", flush=True)  # fmt: skip
             continue
         print(f"{saved['name']}:")
         for what, gain, error in text:
@@ -494,8 +542,8 @@ def few(h, most=4):
 if __name__ == "__main__":
     if sys.argv[1] == "run":
         run(int(sys.argv[2]), sys.argv[3], int(sys.argv[4]), *map(int, sys.argv[5:]))
-    elif sys.argv[1] == "few":
+    elif sys.argv[1] in ("few", "agreed"):
         for hero in sys.argv[2:]:
-            few(int(hero))
+            few(int(hero), sys.argv[1] == "agreed")
     else:
         finish(int(sys.argv[2]), *sys.argv[3:])

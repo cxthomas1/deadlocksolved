@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 
 import numpy as np
-from arena import DATA, Setups
+from arena import DATA, Setups, match_files
 
 from deadlock_solved import assets, config
 from deadlock_solved.model import GRID, State, WinModel, load_matches
@@ -20,7 +20,7 @@ ANY, EACH = 4000, 1300  # matches per part: any at all, and long ones of every h
 
 def main(part: int, heroes: list[int]):
     a = assets.load(config.make_client())
-    m = load_matches(sorted((config.DATA / "matches").rglob("*.parquet"))[part::PARTS], a)
+    m = load_matches(match_files()[part::PARTS], a)
     ids = np.array(sorted(a.catalog.items))
     state = State(m, np.array([a.catalog[i].cost for i in ids]))
     model = WinModel(m, state, np.array(sorted(a.heroes)))

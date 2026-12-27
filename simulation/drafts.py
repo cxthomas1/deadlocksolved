@@ -60,19 +60,22 @@ class Tally:
         self.held += np.stack([(x * g).sum(0) for g in in_it], 1)
         self.games += np.stack([g.sum(0) for g in in_it], 1)
 
+    def result(self, i):
+        """Log-odds in each group for holding item `i`, and the standard error."""
+        inv = np.linalg.pinv(self.info[i], rcond=1e-9)
+        b = (inv @ self.score[i])[: self.k] + self.known[i] / np.diag(self.info[i])[: self.k]
+        return b, np.diag(inv @ self.noise[i] @ inv)[: self.k] ** 0.5
+
     def show(self, names):
         for i, name in enumerate(names):
-            inv = np.linalg.pinv(self.info[i], rcond=1e-9)
-            b = 25 * (
-                (inv @ self.score[i])[: self.k] + self.known[i] / np.diag(self.info[i])[: self.k]
-            )
-            e = 49 * np.diag(inv @ self.noise[i] @ inv)[: self.k] ** 0.5
-            text = "  ".join(f"{x:+.1f} ± {s:.1f}" for x, s in zip(b, e, strict=True))
+            b, e = self.result(i)
+            text = "  ".join(f"{25 * x:+.1f} ± {49 * s:.1f}" for x, s in zip(b, e, strict=True))
             held = ", ".join(f"{x:.1%}" for x in self.held[i] / self.games[i])
             print(f"  {name:22s} {text}  held by {held}")
 
 
-def main(wanted):
+def games(wanted):
+    """Hero by hero, everything a `Tally` needs for some items, and which heroes were the enemies."""
     world = World(measured=False)
     parts = [dict(np.load(f)) for f in sorted(FOLDER.glob("part_*.npz"))]
     with np.load(DATA / "values.npz") as z:
@@ -80,21 +83,42 @@ def main(wanted):
     names = [i["name"] for i in world.items]
     col = [names.index(n) for n in wanted]
     foes = enemies(parts, ids)
-    drafts, times = Tally(len(col), 3), Tally(len(col), len(TIMES))
     for h, value in zip(ids, values, strict=True):
         t, account, items, y, w, more = rows(parts, h, world)
         f = []
         for z, foe in zip(parts, foes, strict=True):
             p = np.flatnonzero(z["hero"] == h)
             f += [foe[p[np.isfinite(z["rest"][k][p])]] for k in range(len(TIMES))]
-        f = np.concatenate(f).astype(float)
-        f -= f.mean(0)
         x = items[:, col].astype(float)
-        wants = f @ np.linalg.solve(f.T @ f + 200 * np.eye(len(ids)), f.T @ (x - x.mean(0)))
         number = value[col] + LATE[t][:, None] * value[len(names) :][col]
-        args = account, number, t, items, y - w * (both(t, items) @ value), w, more, world
+        left = y - w * (both(t, items) @ value)
+        yield ids, x, np.concatenate(f), (account, number, t, items, left, w, more, world)
+
+
+def tally(wanted):
+    """The wanted items over all heroes: at any time, by the enemy team's draft, and by minute."""
+    whole, drafts, times = (Tally(len(wanted), k) for k in (1, 3, len(TIMES)))
+    for ids, x, f, args in games(wanted):
+        t, f = args[2], f.astype(float)
+        f -= f.mean(0)
+        wants = f @ np.linalg.solve(f.T @ f + 200 * np.eye(len(ids)), f.T @ (x - x.mean(0)))
+        whole.add(x, np.zeros(x.shape, int), *args)
         drafts.add(x, thirds(wants), *args)
-        times.add(x, np.repeat(t[:, None], len(col), 1), *args)
+        times.add(x, np.repeat(t[:, None], len(wanted), 1), *args)
+    return whole, drafts, times
+
+
+def versus(pairs):
+    """Items against teams without and with one enemy hero. pairs: (item name, hero id)."""
+    out = Tally(len(pairs), 2)
+    for ids, x, f, args in games([name for name, _ in pairs]):
+        there = f[:, np.searchsorted(ids, [h for _, h in pairs])]
+        out.add(x, there.astype(int), *args)
+    return out
+
+
+def main(wanted):
+    _, drafts, times = tally(wanted)
     print("points of win rate when the enemy team calls for it least, in between, most")
     drafts.show(wanted)
     print("points of win rate at " + ", ".join(str(t // 60) for t in TIMES) + " minutes")

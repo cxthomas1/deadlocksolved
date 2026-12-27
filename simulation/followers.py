@@ -17,16 +17,17 @@ something, players whose items it likes win more often than their match state sa
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 
 import numpy as np
-from arena import World
+from arena import DATA, World, builds_from
 from builds import Bench, order_of
 from swarm import FOLDER as SWARM
 from swarm import Real, load, tops
-from values import FOLDER as VALUES
-from values import both, by_player, cleaned, rows
+from values import FOLDER as PARTS
+from values import SPLIT, VALUES, both, by_player, cleaned, half_of, rows
 
 from deadlock_solved import assets, config
 from deadlock_solved.economy import walk
@@ -48,7 +49,7 @@ def towards(h, kind, solved, catalog, parts, world):
     """Per kind of change, all or same player: what the values say, what happened, its error."""
     real = Real(h, catalog)
     t, account, items, y, w, more = rows(parts, h, world)
-    half = (account * 2654435761 >> 7) % 2
+    half = half_of(account)
     out = np.zeros((3, 2, 3))
     for a in (0, 1):
         new = walk(catalog, tops(SWARM / f"{h}_{kind}_{10 + a}.json")[0])
@@ -84,14 +85,14 @@ KINDS = ("everything", "new items", "items given up")
 def main(kind, heroes):
     world = World(measured=False)
     catalog = assets.load(config.make_client()).catalog
-    parts = [dict(np.load(f)) for f in sorted(VALUES.glob("part_*.npz"))]
+    parts = [dict(np.load(f)) for f in sorted(PARTS.glob("part_*.npz"))]
     every, claims = [], {}
     for h in heroes:
         saved = json.loads((config.DATA / "builds" / f"{h}.json").read_text())
         solved = order_of(catalog, saved["styles"][saved["recommended"]]["path"])[1]
         out, seen = towards(h, kind, solved, catalog, parts, world)
         every.append(out)
-        claims[saved["name"]] = seen.mean(0)
+        claims[h] = (saved["name"], *seen.mean(0))
         print(
             f"{saved['name']}: the half of the players that did not make it gives the new build"
             f" {seen[0, 0]:+.1f} and {seen[1, 0]:+.1f} over Solved"
@@ -126,13 +127,18 @@ def main(kind, heroes):
         print(
             f"leaving Solved costs {cost[s]:+.2f} ± {spread:.2f} more than the items say. With that:"
         )
-        final = {n: (g + cost[s], np.hypot(e, spread)) for n, (g, e) in claims.items()}
+        final = {n: (g + cost[s], np.hypot(e, spread)) for n, g, e in claims.values()}
         for name, (gain, error) in sorted(final.items(), key=lambda x: -x[1][0]):
             print(f"  {name}: {gain:+.1f} ± {error:.1f}{'  clear' if gain > error else ''}")
         print(
             f"  on average {np.mean([g for g, _ in final.values()]):+.2f},"
             f" clear for {sum(g > e for g, e in final.values())} of {len(final)}"
         )
+        numbers = {h: list(map(float, final[c[0]])) for h, c in claims.items()}
+        mark = hashlib.sha256(VALUES.read_bytes()).hexdigest()[:16]
+        out = {"made_from": mark, "builds": builds_from()}
+        out |= {"cost": [float(cost[s]), float(spread)], "heroes": numbers}
+        (DATA / f"honest_{kind}{SPLIT[1]}.json").write_text(json.dumps(out))
 
 
 def likes(h):

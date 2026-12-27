@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from fight import Effects, Guns, Habits, Rules, Simulator
 
-from deadlock_solved import assets, config
+from deadlock_solved import assets, config, fetch
 
 HERE = Path(__file__).parent
 DATA = config.DATA / "simulation"
@@ -24,6 +24,21 @@ def made_from() -> str:
     """Changes whenever the engine, the calibration or the written effects change."""
     files = [HERE / "fight.py", HERE / "calibrate.py", *sorted((HERE / "effects").glob("*.json"))]
     return hashlib.sha256(b"".join(f.read_bytes() for f in files)).hexdigest()[:16]
+
+
+def match_files() -> list[Path]:
+    """The very matches that the builds were made from, without the fallback to lower ranks.
+
+    Files of earlier patches stay on disk, so never read the whole folder.
+    """
+    run = json.loads((config.DATA / "run.json").read_text())
+    folder = fetch.band_dir(config.MIN_BADGE)
+    return fetch.window_files(folder, run["since"], run["until"])
+
+
+def builds_from() -> int:
+    """Which builds are there now. Results made for other builds do not count."""
+    return json.loads((config.DATA / "builds" / "summary.json").read_text())["built_at"]
 
 
 def _charges(ability: dict) -> bool:

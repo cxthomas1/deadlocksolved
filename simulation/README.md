@@ -2,8 +2,10 @@
 
 Team fights played by the computer, to look for better builds and to understand why a build works.
 A tool of its own (owner's rule): it reads the builds and the matches of Deadlock Solved, nothing
-there imports it, and it writes only to `data/simulation/`. Builds, page and commands are the same
-with or without this folder. To take it out, delete `simulation/` and `tests/test_simulation.py`.
+there imports it, and it writes only to `data/simulation/`. Builds and commands are the same with or
+without this folder. The page may show one file from it, `worth_trying.json`, as "Worth trying"
+(owner's wish, 27 December 2026), and is whole without it. To take the tool out, delete `simulation/`
+and `tests/test_simulation.py`.
 
 ## What it does
 
@@ -31,14 +33,15 @@ legal and affordable (`economy.py`). There are three kinds:
 
 **Item values from ranked games (`values.py`).** For every player it is counted how much more often
 they won than their match state said, at five moments, and that is explained by all items they held.
-Three sources, each pulled toward the one before: Street Brawl (chance decides who holds what), the
-item on all heroes, the item on this hero. Added to that: worth early and late, many cheap items or
+Two sources: the item on all heroes, and what it does more or less on this hero. Added to that: worth early and late, many cheap items or
 few dear ones for the same souls, souls left unspent. Items for farming stay as in the Solved build.
 An item counts from the moment it is paid for.
 
 **The careful version (`few`).** The Solved build with up to four changes, best one first. What half
 of the hero's players own may move but not go, only what one in fifty owns may come in, and nothing
 comes earlier than the earliest tenth of its buyers get it. So it stays near what was really played.
+`few` makes one from each half of the players, in two splits, so four in all: these are tested.
+`agreed` makes the one to show, from all players, with only what at least two of those four do too.
 
 **The honest number (`followers.py`).** Each build is made from one half of the players and valued by
 the other half. Then it is measured, over all heroes, how much a build close to Solved wins beyond
@@ -63,10 +66,33 @@ $P simulation/drafts.py "Healbane"       # is an item good against anybody, and 
 $P simulation/swarm.py run 88 real 0     # one swarm; other numbers start from other builds
 $P simulation/swarm.py run 88 real 10    # 10 and 11: made from one half of the players each
 $P simulation/swarm.py finish 88         # the winners against the Solved build
-$P simulation/swarm.py few 88            # the Solved build with up to four changes
+$P simulation/swarm.py few 88            # the Solved build with up to four changes, from halves
+SPLIT=2 $P simulation/swarm.py few 88    # the same with other halves (needs `SPLIT=2 ... fit` before)
+$P simulation/swarm.py agreed 88         # and the one that all players and most halves agree on
 $P simulation/followers.py few 88 2 11   # the honest number for each; best with all heroes
 $P simulation/doubt.py 88                # simulated fights again, with other guesses
 ```
+
+**The page's "Worth trying"**, after a patch once the new builds are there (no downloads). Everything twice, with
+the players split in halves in two different ways:
+
+```bash
+set -e                                   # stop at the first mistake
+ALL=$(ls data/builds | grep -oE '^[0-9]+')
+for k in 0 1 2 3 4 5; do $P simulation/values.py part $k; done
+for s in 1 2; do
+  SPLIT=$s $P simulation/values.py fit                # 3 minutes
+  SPLIT=$s $P simulation/swarm.py few $ALL            # 2 minutes, or 1 with three at a time
+  SPLIT=$s $P simulation/followers.py few $ALL        # 1 minute
+done
+$P simulation/swarm.py agreed $ALL       # 1 minute
+$P simulation/ideas.py                   # -> data/simulation/worth_trying.json (5 minutes)
+.venv/bin/deadlock-solved render
+```
+
+It stops if builds, item values and tests do not belong together. It reads only the matches that the
+builds were made from, never Street Brawl. It needs no fights and no calibration. A new item or hero must be in `effects/` first, or it
+stops. The file names the builds it was made for. With newer builds the page leaves it out by itself.
 
 `measure.py` is the only one that downloads matches. After a change to `fight.py`, `calibrate.py` or
 `effects/`, run `calibrate.py` again: the others refuse to work with an outdated calibration.
@@ -80,17 +106,24 @@ build, at a usual moment, from real ranked games (never from the simulated fight
   *worse* than Solved in real ones: Seven -1.5, Dynamo -2.0, Baba -6.8 points.
 - **Full new builds (`real`)**: +2.9 on average on paper. But **nobody has ever played them**: of 49,000
   Seven games not one had five of the new items at 20 minutes. Seven +2.2 ± 2.1, Dynamo +2.9 ± 2.2,
-  Baba +0.4 ± 1.8. Two independent reviewers advise against handing them out.
-- **Careful builds (`few`)**: +1.0 on average. Seven +0.8 ± 1.3, Dynamo +1.6 ± 1.5, Baba +0.8 ± 1.5:
-  only just clear of the error for Dynamo, and not in the second split (+1.1 ± 1.5).
-- Five items make up half of all changes: Enchanter's Emblem, Dispel Magic, Spirit Resilience, Greater
-  Expansion, Healbane. So this is mostly one finding about items, not 44 about heroes.
-- Leaving the Solved build costs more than its items say: 0.6 points for a careful build, 1.2 for a full
-  one. The Solved builds are better than the sum of their parts.
-- **Which heroes?** Not known well. With the players split in halves another way (`>> 13` instead of
-  `>> 7` in `values.py` and `followers.py`) the average stays (+0.9), but 7 heroes are clear instead
-  of 15. All 7 are clear both times: Ivy, Sinclair, Warden, Deadman Danny, Vindicta, Wraith, Drifter.
-  Heroes differ no more from each other than luck alone would make them.
+  Baba +0.4 ± 1.8. Two independent reviewers advise against handing them out. These swarms still used
+  Street Brawl as a first guess for the item values. Run them again before using them.
+- **Careful builds (`few`)**: +1.1 on average in one split of the players and +0.8 in the other. Seven
+  +1.1 ± 1.3 and +1.0 ± 1.3, Dynamo +1.4 ± 1.6 and +1.0 ± 1.5, Baba +0.5 ± 1.4 and +0.6 ± 1.6.
+- Four items make up most of what comes in: Enchanter's Emblem (24 of 44 heroes), Healbane and Spirit
+  Resilience (18 each), Dispel Magic (14). The next ones come in at 5. So this is mostly one finding
+  about items, not 44 about heroes.
+- Leaving the Solved build costs more than its items say: 0.7 to 0.8 points for a careful build. The
+  Solved builds are better than the sum of their parts.
+- **Which heroes?** Not known well. 13 heroes are clear in one split and 6 in the other. Clear in both:
+  Ivy, Paradox, Sinclair, Vyper, Viscous and Warden. Before Street Brawl was taken out of the item
+  values it was partly others (also Drifter, Deadman Danny, Vindicta and Wraith), so the list is no
+  finding of its own. Heroes differ no more from each other than luck alone would make them.
+- **Real players close to a careful build** already win a little more than those close to Solved, with
+  the match state held fixed: +0.5 ± 0.2 over all 44 heroes. Always looked at in the half of the
+  players that the changed build was not made from (`near` in `ideas.py`). On the 6 alone it is
+  +0.2 ± 0.6, too few games to say. These players only come part of the way: fewer than 1 in 200 hold
+  all new items at 25:00.
 
 Open doubts: items sold long ago still say a little about who wins, which they should not. The first ten
 minutes and everything after 30 are not judged. Weapon Shielding, Bullet Resilience, Dispel Magic and
@@ -104,8 +137,8 @@ Juggernaut are answers to certain enemies. Only real games prove a build.
   corrected by real matches, the rest is not.
 - **Average players.** Nobody plays around their items.
 
-So the fights may *propose*. They may never overrule real games. Nothing from this folder goes on the
-page unless the owner says so.
+So the fights may *propose*. They may never overrule real games. Nothing but "Worth trying", which
+comes from real games only, goes on the page unless the owner says so.
 
 ## Plan
 

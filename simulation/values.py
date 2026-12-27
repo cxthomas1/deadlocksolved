@@ -3,12 +3,14 @@
 A plain list of win rates would only show who was ahead. So for every player it is counted how much
 more often they won than their match state said at 10, 15, 20, 25 and 30 minutes (the win model of
 Deadlock Solved: souls, objectives, drafts, ranks), and that is explained by the items they held.
-Three sources add up, each one pulled toward the one before by how much it proved to know about
-players it had not seen:
+Two sources add up, each pulled toward the one before (the first toward nothing) by how much it
+proved to know about players it had not seen:
 
-1. Street Brawl, where chance decides who holds what. It knows items that nobody buys in ranked.
-2. What the item does in ranked games of all heroes.
-3. What it does in ranked games of this hero.
+1. What the item does in ranked games of all heroes.
+2. What it does in ranked games of this hero.
+
+Street Brawl was a first guess once. It helped a little, but it is another mode with all skill
+levels, and only normal ranked games may say something about normal builds (owner's rule).
 
 Some items are worth more early, others late (Greater Expansion before minute 15: hardly anything).
 So every item has two numbers: its worth at 20 minutes, and how much that grows in ten more
@@ -21,33 +23,41 @@ unspent for a while cost what the win model says. So whole builds can be compare
     simulation/values.py part <0 to 5>     # reads a sixth of the matches; two at a time
     simulation/values.py fit               # -> data/simulation/values.npz
     simulation/values.py check             # is it the item or the player? do many good items add up?
+
+`SPLIT=2` in front of a command of this file, `swarm.py` or `followers.py` splits the players in
+halves another way and keeps its files apart. What does not come out twice may be luck.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 from itertools import pairwise
 
 import numpy as np
-from arena import DATA, World
-from judge import judges
+from arena import DATA, World, match_files
 
 from deadlock_solved import assets, config
 from deadlock_solved.model import BINS, State, WinModel, load_matches
 
 FOLDER = DATA / "values"
+SPLIT = {"1": (7, ""), "2": (13, "_2")}[os.environ.get("SPLIT", "1")]
+VALUES = DATA / f"values{SPLIT[1]}.npz"
 TIMES = (600, 900, 1200, 1500, 1800)
 LATE = np.array(TIMES) / 600 - 2  # in tens of minutes after 20:00
 PARTS = 6
 PRICES = (1, 3, 4)  # price tiers next to the second one
-# Street Brawl has neither farming nor walking, so it cannot judge these.
 FARM = {"Monster Rounds", "Cultist Sacrifice", "Golden Goose Egg", "Trophy Collector"}
-MOVE = {"Sprint Boots", "Extra Stamina", "Warp Stone", "Majestic Leap", "Phantom Strike", "Stamina Mastery"}  # fmt: skip
+
+
+def half_of(account):
+    """Which half of the players everybody belongs to: 0 or 1."""
+    return (account * 2654435761 >> SPLIT[0]) % 2
 
 
 def part(k):
     a = assets.load(config.make_client())
-    files = sorted((config.DATA / "matches").rglob("*.parquet"))[k::PARTS]
+    files = match_files()[k::PARTS]
     m = load_matches(files, a)
     ids = np.array(sorted(a.catalog.items))
     cost = np.array([a.catalog[i].cost for i in ids], float)
@@ -191,10 +201,10 @@ def pull(score, info, noise, sd):
     return cov @ (k.T @ score), cov
 
 
-def model(score, info, noise, brawl, trust=0.017, shared=0.02, own=0.02, time=0.01):
+def model(score, info, noise, shared=0.02, own=0.02, time=0.01):
     """Per hero, both numbers of every item, in log-odds. A source can be switched off with None."""
-    m = brawl.shape[1]
-    value, cov = np.pad(trust * brawl, ((0, 0), (0, m))), np.zeros_like(info)
+    m = score.shape[1] // 2
+    value, cov = np.zeros_like(score), np.zeros_like(info)
 
     def open_(h):
         return score[h] - info[h] @ value[h]
@@ -237,12 +247,9 @@ def fit():
     games = np.zeros(n, int)
     curve = np.zeros((n, len(TIMES)))  # points of win rate for a small step in log-odds
     spent = np.zeros((n, len(TIMES), 400))
-    names = [i["name"] for i in world.items]
-    blind = np.isin(names, [*FARM, *MOVE])
-    brawl = np.stack([np.nan_to_num(judges(world, h)["brawl"]) * ~blind for h in ids])
     for k, h in enumerate(ids):
         t, account, items, y, w, more = rows(parts, h, world)
-        half = (account * 2654435761 >> 7) % 2
+        half = half_of(account)
         for a in (0, 1):
             q = half == a
             score[a, k], info[a, k], noise[a, k] = evidence(
@@ -255,12 +262,11 @@ def fit():
             spent[k, j] = np.quantile(more[q, 5] * 1e4, (np.arange(400) + 0.5) / 400).round()
 
     def test(**kw):
-        got = [known(model(score[a], info[a], noise[a], brawl, **kw)[0], score[1 - a], info[1 - a], noise[1 - a]) for a in (0, 1)]  # fmt: skip
+        got = [known(model(score[a], info[a], noise[a], **kw)[0], score[1 - a], info[1 - a], noise[1 - a]) for a in (0, 1)]  # fmt: skip
         return np.mean(got, 0)
 
-    best = {"trust": 0.017, "shared": 0.04, "own": 0.03, "time": 0.01}
+    best = {"shared": 0.04, "own": 0.03, "time": 0.01}
     grid = {
-        "trust": (0.012, 0.017, 0.022),
         "shared": (0.02, 0.03, 0.04, 0.06),
         "own": (0.015, 0.02, 0.03, 0.04),
         "time": (0.003, 0.006, 0.01, 0.015, 0.02, 0.03),
@@ -270,27 +276,25 @@ def fit():
             best[k] = max(values, key=lambda v: test(**{**best, k: v})[0])
     print("chosen on players not used:", best)
     for text, off in {
-        "Street Brawl alone": {"shared": None, "own": None, "time": None},
-        "ranked games alone": {"trust": 0.0},
-        "Street Brawl + ranked games of all heroes": {"own": None},
-        "all three, but no difference between early and late": {"time": None},
-        "all three": {},
+        "all heroes alike": {"own": None},
+        "no difference between early and late": {"time": None},
+        "both": {},
     }.items():
         gain, size, se = test(**{**best, **off})
-        print(f"  {text:51s} explains {gain:6.1f}, size {size:.2f} ± {1.96 * se / 2**0.5:.2f}")
-    halves = np.stack([model(score[a], info[a], noise[a], brawl, **best)[0] for a in (0, 1)])
+        print(f"  {text:36s} explains {gain:6.1f}, size {size:.2f} ± {1.96 * se / 2**0.5:.2f}")
+    halves = np.stack([model(score[a], info[a], noise[a], **best)[0] for a in (0, 1)])
     for h in (88, 2, 11):
         k = [world.at[h]]
         got = np.mean([known(halves[a], score[1 - a], info[1 - a], noise[1 - a], k) for a in (0, 1)], 0)  # fmt: skip
         print(
             f"  {world.heroes[k[0]]['name']}: size {got[1]:.2f} ± {1.96 * got[2] / 2**0.5:.2f} on other players"
         )
-    value, cov = model(score.sum(0), info.sum(0), noise.sum(0), brawl, **best)
+    value, cov = model(score.sum(0), info.sum(0), noise.sum(0), **best)
     price = np.zeros((3, n, 2 * len(PRICES)))
     error = np.zeros((3, n, 2 * len(PRICES), 2 * len(PRICES)))
     for k, h in enumerate(ids):
         t, account, items, y, w, more = rows(parts, h, world)
-        half = (account * 2654435761 >> 7) % 2
+        half = half_of(account)
         for a, v in enumerate([*halves[:, k], value[k]]):
             q = (half == a) | (a == 2)
             price[a, k], error[a, k] = by_price(
@@ -309,7 +313,7 @@ def fit():
             f"  {world.heroes[k]['name']}: an item for 800, 3200, 6400 next to 1600s: {text} points"
         )
     np.savez(
-        DATA / "values.npz", hero=ids, ids=world.ids, value=value, cov=cov.astype(np.float32),
+        VALUES, hero=ids, ids=world.ids, value=value, cov=cov.astype(np.float32),
         halves=halves, games=games, curve=curve, spent=spent,
         soul=np.mean([p["soul"] for p in parts], 0),
     )  # fmt: skip
@@ -323,14 +327,14 @@ def check():
     """
     world = World(measured=False)
     parts = [dict(np.load(f)) for f in sorted(FOLDER.glob("part_*.npz"))]
-    with np.load(DATA / "values.npz") as z:
+    with np.load(VALUES) as z:
         ids, halves = list(z["hero"]), z["halves"]
     sums, bands = {}, []
     often = ((0, 0.01), (0.01, 0.03), (0.03, 0.1), (0.1, 2))
     rare = np.zeros((3, len(often), len(often)))  # score, information, noise
     for k, h in enumerate(ids):
         t, account, items, y, w, more = rows(parts, h, world)
-        half = (account * 2654435761 >> 7) % 2
+        half = half_of(account)
         for a in (0, 1):
             q = half == 1 - a
             s, left = cleaned(

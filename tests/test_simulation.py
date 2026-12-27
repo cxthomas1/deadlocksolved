@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -116,13 +117,17 @@ def test_harder_fights_leave_less_health():
 
 
 def test_nothing_else_uses_it():
-    """The Simulation reads the builds. No build, page or command may ever depend on it."""
+    """The Simulation reads the builds. No build, page or command may ever depend on it. The page
+    may show the one file it writes for that, and is whole without it (`test_worth.py`)."""
     for f in (ROOT / "src").rglob("*.py"):
         text = f.read_text()
         assert not re.search(
-            r"^\s*(from|import) (simulation|fight|arena|builds|judge)\b", text, re.MULTILINE
+            r"^\s*(from|import) (simulation|fight|arena|builds|judge|swarm|values|ideas)\b",
+            text,
+            re.MULTILINE,
         ), f
-        assert "data/simulation" not in text
+        named = [line for line in text.splitlines() if '"simulation"' in line]
+        assert "data/simulation" not in text and len(named) == (f.name == "cli.py"), f
 
 
 def test_it_writes_only_to_its_own_folder():
@@ -131,7 +136,7 @@ def test_it_writes_only_to_its_own_folder():
         text = f.read_text()
         for m in re.finditer(r"(write_text|savez\w*|write_table|mkdir)\(", text):
             around = text[max(m.start() - 40, 0) : m.end() + 60]
-            assert re.search(r"\bDATA\b|folder|OUT|path|file", around, re.IGNORECASE), (
+            assert re.search(r"\bDATA\b|\bVALUES\b|folder|OUT|path|file", around, re.IGNORECASE), (
                 f.name,
                 around,
             )
@@ -260,7 +265,7 @@ def test_item_values_find_the_truth_and_not_who_was_ahead():
         more = np.column_stack([lead, lead**2] + [rng.normal(0, 1, n)] * 7)
         got.append(evidence(t, np.arange(n) // 3, items, y, said * (1 - said), more, world))
     score, info, noise = (np.stack([g[k] for g in got])[:, None] for k in range(3))
-    value, cov = model(score[0], info[0], noise[0], np.zeros((1, m)), 0, None, 0.3, 0.3)
+    value, cov = model(score[0], info[0], noise[0], None, 0.3, 0.3)
     assert value[0, :m].argmax() == 1 and value[0, :m].argmin() == 2
     assert value[0, m:].argmax() == 3
     assert abs(value[0, m + 3] - value[0, m:].mean() - 0.3 * 7 / 8) < 0.1
@@ -326,3 +331,59 @@ def test_an_item_counts_only_once_it_is_paid_for():
     results = [Row(total_needed=800, held=(1,)), Row(total_needed=4000, held=(1, 2))]
     held = real.held(results)
     assert held.tolist() == [[0, 0], [1, 0], [1, 1]]
+
+
+def test_only_the_matches_of_the_builds_are_read(tmp_path, monkeypatch):
+    """Files of an earlier patch or of lower ranks stay on disk. They must not count."""
+    import arena
+
+    monkeypatch.setattr(arena.config, "DATA", tmp_path)
+    (tmp_path / "run.json").write_text('{"since": 7200, "until": 21600}')
+    here = tmp_path / "matches" / "badge81-116"
+    lower = tmp_path / "matches" / "badge71-80-h5"
+    for folder in (here, lower):
+        folder.mkdir(parents=True)
+        for start in (0, 7200, 14400, 21600):
+            (folder / f"{start}.parquet").write_text("")
+    assert [f.name for f in arena.match_files()] == ["7200.parquet", "14400.parquet"]
+    assert all(f.parent == here for f in arena.match_files())
+
+
+def test_what_goes_on_the_page_never_comes_from_street_brawl():
+    for name in ("values.py", "ideas.py", "followers.py", "drafts.py"):
+        text = (ROOT / "simulation" / name).read_text().split('"""', 2)[2]
+        assert "brawl" not in text.lower() and "judge" not in text, name
+
+
+def test_the_shown_changes_are_in_at_least_two_of_the_tested_builds(tmp_path, monkeypatch):
+    import swarm
+
+    monkeypatch.setattr(swarm, "DATA", tmp_path)
+    monkeypatch.setattr(swarm, "builds_from", lambda: 7)
+    ids = {"A": 1, "B": 2, "C": 3, "D": 4}
+    for split in ("", "_2"):
+        (tmp_path / f"swarm{split}").mkdir()
+        for number in (10, 11):
+            found = {"builds": 7, "changes": [["D for A", 1, 1], ["B later", 1, 1]]}
+            found["top"] = [[[4, [], None], [3, [], None], [2, [], None]]]
+            (tmp_path / f"swarm{split}" / f"5_few_{number}.json").write_text(json.dumps(found))
+    assert swarm.quarters(5, [1, 2, 3], ids) == [({4}, {1}, {(2, "later")})] * 4
+    monkeypatch.setattr(swarm, "builds_from", lambda: 8)  # newer builds: those tests do not count
+    with pytest.raises(SystemExit):
+        swarm.quarters(5, [1, 2, 3], ids)
+
+
+def test_a_changed_build_says_what_each_new_item_stands_in_for():
+    from ideas import replaced
+
+    ids = {name: k for k, name in enumerate("ABCDEF")}
+    a, b, c, d, e, _ = range(6)
+    swap = ["D for A", "B later"]
+    assert replaced(swap, [a, b, c], [d, c, b], ids) == {d: a}
+    # E takes the place of B, and then B comes back in the place of C: so E stands in for C.
+    chain = ["E for B", "B for C"]
+    assert replaced(chain, [a, b, c], [a, e, b], ids) == {e: c}
+    again = ["D for A", "E for D"]
+    assert replaced(again, [a, b, c], [e, b, c], ids) == {e: a}
+    with pytest.raises(ValueError, match="do not lead"):
+        replaced(swap, [a, b, c], [a, b, c], ids)
