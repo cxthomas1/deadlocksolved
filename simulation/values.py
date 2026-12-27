@@ -270,7 +270,7 @@ def fit():
             best[k] = max(values, key=lambda v: test(**{**best, k: v})[0])
     print("chosen on players not used:", best)
     for text, off in {
-        "Street Brawl alone": {"shared": None, "own": None},
+        "Street Brawl alone": {"shared": None, "own": None, "time": None},
         "ranked games alone": {"trust": 0.0},
         "Street Brawl + ranked games of all heroes": {"own": None},
         "all three, but no difference between early and late": {"time": None},

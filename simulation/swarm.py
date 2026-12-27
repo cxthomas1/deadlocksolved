@@ -11,6 +11,7 @@ games do not speak against. "real": no fights; what real ranked games say about 
 (`values.py`), at each of the five moments of a game. That takes seconds, so it can try far more.
 
     simulation/swarm.py run <hero> <free|backed|real> <number of the swarm>
+    simulation/swarm.py few <hero>          # the Solved build with one to five items exchanged
     simulation/swarm.py finish <hero>       # compares the winners on 5,000 games nobody has seen
 """
 
@@ -402,8 +403,50 @@ def finish(h, *kinds):
     file.write_text(json.dumps(found))
 
 
+def few(h, most=5):
+    """The Solved build with only a few items exchanged: which exchange brings most, then the next."""
+    _, _, catalog, saved, steps, results, _ = load(h)
+    real = Real(h, catalog)
+    shop = solved_shop(h, catalog, steps, results, real.spent[-1].max(), "real")
+    solved = [s.buy for s in steps]
+    pool = [int(i) for i in real.ids if catalog[int(i)].name not in FARM]
+    file = DATA / "found" / f"{h}.json"
+    found = json.loads(file.read_text())
+    for name, value in (("all players", real.value), *zip(("half 1", "half 2"), real.halves, strict=True)):  # fmt: skip
+        wish = list(solved)
+        print(f"{saved['name']}, numbers of {name}:")
+        for k in range(most):
+            tries = {}
+            for i in pool:
+                if i in wish:
+                    continue
+                for j in range(len(wish)):
+                    if wish[j] in solved and catalog[wish[j]].name not in FARM:
+                        new = [*wish[:j], i, *wish[j + 1 :]]
+                        tries[tuple(new)] = (i, wish[j])
+            orders = {w: walk(catalog, shop.order(w)) for w in tries}
+            gains = {w: real.gain(o, results, value)[0] for w, o in orders.items()}
+            wish = max(gains, key=gains.get)
+            a, b = (catalog[i].name for i in tries[wish])
+            gain, error = real.gain(orders[wish], results, value)
+            other = "" if name == "all players" else (
+                f", the other half says {real.gain(orders[wish], results, real.halves[2 - int(name[-1])])[0]:+.1f}"
+            )  # fmt: skip
+            print(f"  {k + 1}. {a} for {b}: {gain:+.1f} ± {error:.1f} over Solved{other}")
+            if name == "all players":
+                found["best"][f"few {k + 1}"] = [
+                    [s.buy, list(s.sell), s.slots] for s in shop.order(wish)
+                ]
+            wish = list(wish)
+        text = [r.item.name + "".join(f" (sell {s.name})" for s in r.sold) for r in orders[tuple(wish)]]  # fmt: skip
+        print("  order:", " > ".join(text), flush=True)
+    file.write_text(json.dumps(found))
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "run":
         run(int(sys.argv[2]), sys.argv[3], int(sys.argv[4]), *map(int, sys.argv[5:]))
+    elif sys.argv[1] == "few":
+        few(int(sys.argv[2]))
     else:
         finish(int(sys.argv[2]), *sys.argv[3:])
