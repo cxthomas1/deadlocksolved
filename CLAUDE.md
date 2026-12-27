@@ -327,7 +327,8 @@ The owner's names:
   owner's Deadlock Solved page showed it from 25 December 2026.
 - **Version 3** is merge commit `6c8b2d3`: version 2 plus Street Brawl. The page shows it since 26
   December 2026.
-- **Version 4** is version 3 plus "Worth trying", and the Simulation as a tool of its own.
+- **Version 4** is merge commit `72ff3a3`: version 3 plus "Worth trying", and the Simulation as a tool
+  of its own. Ready for the page since 27 December 2026.
 
 "Go back to version 1" means the "Everything" line below for the code, then `render` for the page.
 "Go back to version 2" means taking out version 4 and then Street Brawl, see below. "Go back to
@@ -345,7 +346,7 @@ This is what version 2 added, oldest first. Each part was tested to undo cleanly
 **What version 4 added:** the folder `simulation/` with its test, and "Worth trying": `worth.js`,
 `worth.css`, `worth.py` and its call in `render.py`, one path in `cli.py`, four lines in `page.html`,
 one in `pyproject.toml`, and `test_worth.py`. Deleting `data/simulation/worth_trying.json` and running `render` takes it off the
-page. For the code, revert the merge of version 4 (`git revert -m 1`). No build depends on it.
+page. For the code, revert the merge of version 4 (`git revert -m 1 72ff3a3`). No build depends on it.
 
 **What version 3 added:** Street Brawl, commits `c394f95`, `3dee613`, `d06934c` and `e8061a0`. To take
 it out: first take out version 4 as above (they share lines), then `git revert` those four, newest
