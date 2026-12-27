@@ -128,7 +128,9 @@ def test_its_script_is_in_the_page_only_with_a_file(project, tmp_path, monkeypat
     monkeypatch.setattr(render.icons, "sprite", lambda *_: None)
     file, _ = _file(p, tmp_path)
     with_, without = (
-        render.render(None, p.assets, p.builds, tmp_path / n, worth=ideas).read_text()
+        render.render(None, p.assets, p.builds, tmp_path / n, worth=ideas).read_text(
+            encoding="utf-8"
+        )
         for n, ideas in (("a", file), ("b", None))
     )
     assert "function wtPage" in with_ and ".wt-items" in with_ and "/*WORTH" not in with_

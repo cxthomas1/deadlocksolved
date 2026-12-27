@@ -50,45 +50,56 @@ the sum of its items. A new build gives that up, so it is taken off.
 
 ## Commands
 
-```bash
-export OPENBLAS_NUM_THREADS=1                        # much faster, and lets several run at once
-P=.venv/bin/python
-$P simulation/measure.py                 # once per patch: 2,520 matches with damage tables (69 MB)
-$P simulation/setups.py 0 88 2 11        # parts 0 to 5: real matches as fights
-$P simulation/calibrate.py               # how well players use everything
-$P simulation/check.py                   # do fights say who won the real match?
-$P simulation/judge.py 88                # does it rate items like real games do?
+```powershell
+$env:OPENBLAS_NUM_THREADS = 1                          # much faster, and lets several run at once
+$P = '.venv\Scripts\python.exe'
+& $P simulation/measure.py                 # once per patch: 2,520 matches with damage tables (69 MB)
+& $P simulation/setups.py 0 88 2 11        # parts 0 to 5: real matches as fights
+& $P simulation/calibrate.py               # how well players use everything
+& $P simulation/check.py                   # do fights say who won the real match?
+& $P simulation/judge.py 88                # does it rate items like real games do?
 
-$P simulation/values.py part 0           # parts 0 to 5, three at a time: what players held
-$P simulation/values.py fit              # item values for all heroes (3 minutes)
-$P simulation/values.py check            # do they hold on players they were not made from?
-$P simulation/drafts.py "Healbane"       # is an item good against anybody, and at any time?
+& $P simulation/values.py part 0           # parts 0 to 5, three at a time: what players held
+& $P simulation/values.py fit              # item values for all heroes (3 minutes)
+& $P simulation/values.py check            # do they hold on players they were not made from?
+& $P simulation/drafts.py "Healbane"       # is an item good against anybody, and at any time?
 
-$P simulation/swarm.py run 88 real 0     # one swarm; other numbers start from other builds
-$P simulation/swarm.py run 88 real 10    # 10 and 11: made from one half of the players each
-$P simulation/swarm.py finish 88         # the winners against the Solved build
-$P simulation/swarm.py few 88            # the Solved build with up to four changes, from halves
-SPLIT=2 $P simulation/swarm.py few 88    # the same with other halves (needs `SPLIT=2 ... fit` before)
-$P simulation/swarm.py agreed 88         # and the one that all players and most halves agree on
-$P simulation/followers.py few 88 2 11   # the honest number for each; best with all heroes
-$P simulation/doubt.py 88                # simulated fights again, with other guesses
+& $P simulation/swarm.py run 88 real 0     # one swarm; other numbers start from other builds
+& $P simulation/swarm.py run 88 real 10    # 10 and 11: made from one half of the players each
+& $P simulation/swarm.py finish 88         # the winners against the Solved build
+& $P simulation/swarm.py few 88            # the Solved build with up to four changes, from halves
+# The same with other halves (first do the same with `values.py fit`):
+$env:SPLIT = 2; & $P simulation/swarm.py few 88; Remove-Item Env:SPLIT
+& $P simulation/swarm.py agreed 88         # and the one that all players and most halves agree on
+& $P simulation/followers.py few 88 2 11   # the honest number for each; best with all heroes
+& $P simulation/doubt.py 88                # simulated fights again, with other guesses
 ```
+
+The notes at the top of the scripts still show these commands the Linux way.
 
 **The page's "Worth trying"**, after a patch once the new builds are there (no downloads). Everything twice, with
 the players split in halves in two different ways:
 
-```bash
-set -e                                   # stop at the first mistake
-ALL=$(ls data/builds | grep -oE '^[0-9]+')
-for k in 0 1 2 3 4 5; do $P simulation/values.py part $k; done
-for s in 1 2; do
-  SPLIT=$s $P simulation/values.py fit                # 3 minutes
-  SPLIT=$s $P simulation/swarm.py few $ALL            # 2 minutes, or 1 with three at a time
-  SPLIT=$s $P simulation/followers.py few $ALL        # 1 minute
-done
-$P simulation/swarm.py agreed $ALL       # 1 minute
-$P simulation/ideas.py                   # -> data/simulation/worth_trying.json (10 minutes)
-.venv/bin/deadlock-solved render
+```powershell
+$env:OPENBLAS_NUM_THREADS = 1
+$P = '.venv\Scripts\python.exe'
+& {                                        # stops at the first mistake
+  function Step { & $P @args; if ($LASTEXITCODE) { throw "stopped at: $args" } }
+  $ALL = Get-ChildItem data\builds\*.json | Where-Object BaseName -match '^\d+$' | ForEach-Object BaseName
+  try {
+    foreach ($k in 0..5) { Step simulation/values.py part $k }
+    foreach ($s in 1, 2) {
+      $env:SPLIT = $s
+      Step simulation/values.py fit        # 3 minutes
+      Step simulation/swarm.py few $ALL    # 2 minutes
+      Step simulation/followers.py few $ALL   # 1 minute
+    }
+    Remove-Item Env:SPLIT                  # else the next steps look in the wrong folder
+    Step simulation/swarm.py agreed $ALL   # 1 minute
+    Step simulation/ideas.py               # -> data/simulation/worth_trying.json (10 minutes)
+    .venv\Scripts\deadlock-solved render
+  } finally { Remove-Item Env:SPLIT -ErrorAction SilentlyContinue }
+}
 ```
 
 It stops if builds, item values and tests do not belong together. It reads only the matches that the

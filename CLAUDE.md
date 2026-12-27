@@ -42,22 +42,26 @@ These live in `config.py`; `fetch.py` re-checks mode and rank on every match it 
 
 ## Commands
 
-```bash
-python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # once
-.venv/bin/deadlock-solved all      # fetch + build + types + long + brawl + render -> site/index.html
-.venv/bin/deadlock-solved fetch    # only pull new matches (resumes where it stopped)
-.venv/bin/deadlock-solved build    # only recompute builds from downloaded matches
-.venv/bin/deadlock-solved types    # only recompute the gun, vitality and spirit builds (2 minutes)
-.venv/bin/deadlock-solved long     # only recompute how the builds go on in a long game (1 minute)
-.venv/bin/deadlock-solved brawl    # pull new Street Brawl matches and rank the items (3 minutes)
-.venv/bin/deadlock-solved render   # only rebuild the page from what is in data/
-.venv/bin/python -m pytest -q      # tests (made-up games with known answers, tests/world.py)
-.venv/bin/ruff check . && .venv/bin/ruff format .
+```powershell
+py -3.13 -m venv .venv; .venv\Scripts\pip install -e '.[dev]'   # once
+.venv\Scripts\deadlock-solved all      # fetch + build + types + long + brawl + render -> site/index.html
+.venv\Scripts\deadlock-solved fetch    # only pull new matches (resumes where it stopped)
+.venv\Scripts\deadlock-solved build    # only recompute builds from downloaded matches
+.venv\Scripts\deadlock-solved types    # only recompute the gun, vitality and spirit builds (2 minutes)
+.venv\Scripts\deadlock-solved long     # only recompute how the builds go on in a long game (1 minute)
+.venv\Scripts\deadlock-solved brawl    # pull new Street Brawl matches and rank the items (3 minutes)
+.venv\Scripts\deadlock-solved render   # only rebuild the page from what is in data/
+.venv\Scripts\python -m pytest -q      # tests (made-up games with known answers, tests/world.py)
+.venv\Scripts\ruff check .; .venv\Scripts\ruff format .
 ```
 
 A full run takes about 25 minutes the first time (15 of them downloading). No key is needed. With `DEADLOCK_API_KEY` in `.env` the hourly budget is 8 times larger.
 
-Runs on Linux and macOS. On Windows use WSL2: `ratelimit.py` needs `fcntl`, which Windows lacks.
+Runs on the owner's Windows PC, straight from PowerShell (since 27 December 2026, no WSL). Linux and
+macOS work too, with `.venv/bin/` instead of `.venv\Scripts\`. Two things differ on Windows and must
+stay as they are: `ratelimit.py` locks its file another way, and text with signs like ± is read and
+written with `encoding="utf-8"`, else the page breaks. The tests of a file share one random stream:
+if they run in parallel, keep each file together (`-n 8 --dist loadfile`, needs `pytest-xdist`).
 
 ## Architecture
 
@@ -367,3 +371,14 @@ take out parts of version 2, take out Street Brawl first:
 
 Later commits may touch the same lines, so undo those first. Afterwards run `render`. The builds of
 version 1 are the same with or without all of this, so nothing has to be computed again.
+
+**Do not undo the commit that made it run on Windows**, although it touches the same lines of
+`render.py` and two tests. With it in place (tried in a copy):
+
+- Version 4: `git revert --no-edit -m 1 -X theirs 72ff3a3`, then `git rm tests/test_worth.py`, then
+  `git revert --continue`.
+- Street Brawl: the same way, with `-X theirs` for each of the four commits, and
+  `git rm tests/test_brawl.py` at `c394f95`.
+- Then look at `render.py`: every `read_text()` of `page.html`, `.js` and `.css` needs
+  `encoding="utf-8"`, and `write_text` needs `encoding="utf-8", newline="\n"`. In version 2 and 1 it
+  is missing at `TEMPLATE.read_text()`. The tests do not notice, but `render` stops.

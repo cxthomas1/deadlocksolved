@@ -202,15 +202,16 @@ def render(
     css = _icons(client, assets, data)
     # "</" inside a script element could end it early.
     text = json.dumps(_rounded(data), separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
-    page = TEMPLATE.read_text()
-    look = [f.read_text() if "brawl" in data else "" for f in BRAWL_LOOK]
+    # Windows would read and write another character set and other line ends if not told.
+    page = TEMPLATE.read_text(encoding="utf-8")
+    look = [f.read_text(encoding="utf-8") if "brawl" in data else "" for f in BRAWL_LOOK]
     page = page.replace("/*BRAWL_CSS*/", look[0]).replace("/*BRAWL_JS*/", look[1])
-    look = [f.read_text() if "worth" in data else "" for f in WORTH_LOOK]
+    look = [f.read_text(encoding="utf-8") if "worth" in data else "" for f in WORTH_LOOK]
     page = page.replace("/*WORTH_CSS*/", look[0]).replace("/*WORTH_JS*/", look[1])
     page = page.replace("/*ICONS*/", css).replace("/*DATA*/", text)
     site.mkdir(parents=True, exist_ok=True)
     out = site / "index.html"
     tmp = out.with_suffix(".tmp")
-    tmp.write_text(page)
+    tmp.write_text(page, encoding="utf-8", newline="\n")
     tmp.replace(out)
     return out

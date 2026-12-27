@@ -10,7 +10,6 @@ server-side 429 also pushes a "blocked until" time that every process honours.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import time
@@ -18,6 +17,36 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+
+try:
+    import fcntl
+except ModuleNotFoundError:  # Windows
+    import msvcrt
+
+    FLAGS = os.O_RDWR | os.O_CREAT | os.O_BINARY
+    # Windows keeps everyone else from reading locked bytes, so lock one far behind the text.
+    LOCK_AT = 2**30
+
+    def _lock(fd: int) -> None:
+        while True:
+            os.lseek(fd, LOCK_AT, os.SEEK_SET)
+            try:
+                return msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            except PermissionError:  # someone else has it; LK_LOCK would give up after 10 s
+                time.sleep(0.002)
+
+    def _unlock(fd: int) -> None:
+        os.lseek(fd, LOCK_AT, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+else:
+    FLAGS = os.O_RDWR | os.O_CREAT
+
+    def _lock(fd: int) -> None:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+
+    def _unlock(fd: int) -> None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 @dataclass(frozen=True)
@@ -35,20 +64,25 @@ class SharedRateLimiter:
 
     @contextmanager
     def _locked(self):
-        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
+        fd = os.open(self.path, FLAGS, 0o644)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            raw = os.pread(fd, os.fstat(fd).st_size, 0)
+            _lock(fd)
             try:
-                state = json.loads(raw) if raw else {}
-            except ValueError:  # torn write from a killed process
-                state = {}
-            yield state
-            data = json.dumps(state).encode()
-            os.ftruncate(fd, 0)
-            os.pwrite(fd, data, 0)
+                os.lseek(fd, 0, os.SEEK_SET)
+                raw = os.read(fd, os.fstat(fd).st_size)
+                try:
+                    state = json.loads(raw) if raw else {}
+                except ValueError:  # torn write from a killed process
+                    state = {}
+                yield state
+                data = json.dumps(state).encode()
+                os.ftruncate(fd, 0)
+                os.lseek(fd, 0, os.SEEK_SET)
+                os.write(fd, data)
+            finally:
+                _unlock(fd)
         finally:
-            os.close(fd)  # also releases the lock
+            os.close(fd)
 
     def _try_acquire(self, bucket: str, rules: tuple[Rule, ...], cost: float, token: str):
         """Reserve `cost` now and return 0, or return how long to wait."""

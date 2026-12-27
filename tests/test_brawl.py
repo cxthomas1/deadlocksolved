@@ -515,7 +515,7 @@ def test_the_page_script_is_whole(project, played, tmp_path, monkeypatch):
     p.assets.items.update({i: {} for i in p.assets.catalog.items} | _assets().items)
     monkeypatch.setattr(render.icons, "sprite", lambda *_: None)
     with_, without = (
-        render.render(None, p.assets, p.builds, tmp_path / n, brawl=b).read_text()
+        render.render(None, p.assets, p.builds, tmp_path / n, brawl=b).read_text(encoding="utf-8")
         for n, b in (("a", folder / "lists"), ("b", None))
     )
     assert "function sbHero" in with_ and ".sb-list" in with_ and "/*BRAWL" not in with_

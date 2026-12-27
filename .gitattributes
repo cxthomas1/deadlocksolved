@@ -1,0 +1,2 @@
+# Keep line ends as they are, also on Windows: the Simulation compares its files byte by byte.
+* -text

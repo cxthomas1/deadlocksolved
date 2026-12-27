@@ -65,7 +65,8 @@ class Client:
         parts = urlsplit(url)
         name = parts.path.strip("/").replace("/", "_") or "root"
         digest = hashlib.sha256(full.encode()).hexdigest()[:20]
-        return self.cache_dir / parts.netloc / name / f"{digest}.json.gz"
+        host = parts.netloc.replace(":", "_")  # Windows allows no colon, as before a port
+        return self.cache_dir / host / name / f"{digest}.json.gz"
 
     def _request(self, url: str, cost: float):
         bucket = urlsplit(url).netloc
@@ -116,7 +117,10 @@ class Client:
         tmp = path.with_suffix(f".tmp{os.getpid()}")
         with gzip.open(tmp, "wt") as fh:
             json.dump({"url": self.full_url(url, params), "body": body}, fh)
-        tmp.replace(path)
+        try:
+            tmp.replace(path)
+        except PermissionError:  # Windows: another program is reading the old one just now
+            tmp.unlink(missing_ok=True)
         return body
 
     def get_bytes(self, url: str) -> bytes:
