@@ -19,32 +19,52 @@ says for the souls that player had spent. Three won fights win the game. All bui
 opponents with the same luck, which makes 5,000 games enough to see a difference of about 1 point
 *inside the simulation*. That says nothing about how right the simulation is.
 
+## The swarm
+
+`swarm.py` starts from random builds, never from the Solved one. 240 builds at a time are compared,
+the best 60 stay, and their children (mixed and changed orders) take the free places. Every order is
+legal and affordable (`economy.py`). There are three kinds:
+
+- `free`: only the simulated fights count.
+- `backed`: the same, but without items that real games speak against.
+- `real`: no fights. What real ranked games say about every item counts (`values.py`).
+
+**Item values from ranked games (`values.py`).** For every player it is counted how much more often
+they won than their match state said, at five moments, and that is explained by all items they held.
+Three sources, each pulled toward the one before: Street Brawl (chance decides who holds what), the
+item on all heroes, the item on this hero. Added to that: worth early and late, many cheap items or
+few dear ones for the same souls, souls left unspent. Items for farming stay as in the Solved build.
+
 ## Commands
 
 ```bash
 export OPENBLAS_NUM_THREADS=1                        # much faster, and lets several run at once
-.venv/bin/python simulation/measure.py               # once per patch: 2,520 matches with damage tables
-.venv/bin/python simulation/setups.py 0 88 2 11      # parts 0 to 5: real matches as fights
-.venv/bin/python simulation/calibrate.py             # how well players use everything
-.venv/bin/python simulation/check.py                 # do fights say who won the real match?
-.venv/bin/python simulation/judge.py 88              # does it rate items like real games do?
-.venv/bin/python simulation/builds.py                # 5,000 games for every build of the three heroes
-.venv/bin/python simulation/search.py 88             # the build it likes best (10 minutes)
-.venv/bin/python simulation/evidence.py 88           # what real games say about the changed items
-.venv/bin/python simulation/doubt.py 88              # the same with other guesses
-.venv/bin/python simulation/followers.py 88          # do real players with such items win more?
+P=.venv/bin/python
+$P simulation/measure.py                 # once per patch: 2,520 matches with damage tables (69 MB)
+$P simulation/setups.py 0 88 2 11        # parts 0 to 5: real matches as fights
+$P simulation/calibrate.py               # how well players use everything
+$P simulation/check.py                   # do fights say who won the real match?
+$P simulation/judge.py 88                # does it rate items like real games do?
+
+$P simulation/values.py part 0           # parts 0 to 5, three at a time: what players held
+$P simulation/values.py fit              # item values for all heroes (3 minutes)
+$P simulation/values.py check            # do they hold on players they were not made from?
+$P simulation/drafts.py "Healbane"       # is an item good against anybody, and at any time?
+
+$P simulation/swarm.py run 88 real 0     # one swarm; other numbers start from other builds
+$P simulation/swarm.py run 88 real 10    # 10 and 11: made from one half of the players each
+$P simulation/swarm.py finish 88         # the winners against the Solved build
+$P simulation/swarm.py few 88            # the Solved build with one to five items exchanged
+$P simulation/followers.py 88            # do real players close to the new build win more?
+$P simulation/doubt.py 88                # simulated fights again, with other guesses
 ```
 
-`measure.py` downloads 69 MB from deadlock-api.com under the project's data rules. Nothing else
-downloads matches.
+`measure.py` is the only one that downloads matches. After a change to `fight.py`, `calibrate.py` or
+`effects/`, run `calibrate.py` again: the others refuse to work with an outdated calibration.
 
-## State: work in progress, no results yet
+## State
 
-A review of the first runs found real mistakes: gun damage far too low for some heroes, extra charges
-given to abilities that have none, an outdated calibration. They are fixed in the code, but the
-searches have to be run again. **Every build in `data/simulation/found` from before that is void.**
-Still to do before any result counts: fit `press` again on one half of the heroes and check it on the
-other half, then `search`, `evidence`, `doubt` and `followers` for Baba, Seven and Dynamo.
+The first swarms for Seven, Dynamo and Baba are done and under review. No result counts yet.
 
 ## What it cannot see
 
@@ -54,26 +74,30 @@ other half, then `search`, `evidence`, `doubt` and `followers` for Baba, Seven a
   corrected by real matches, the rest is not.
 - **Average players.** Nobody plays around their items.
 
-So it may *propose*. It may never overrule real games, and nothing from it goes on the page.
+So the fights may *propose*. They may never overrule real games. Nothing from this folder goes on the
+page unless the owner says so.
 
 ## Plan
 
-1. **Now:** ideas only, with a veto by real games (`careful` in `search.py`).
-2. **Better eyes.** Replays can be asked by SQL at deadlock-api.com: distances, who is hit by what,
-   how long buffs are up. That replaces the judged numbers in `effects/` by measured ones, item by
-   item. Start with the items it misjudges on most heroes: Healbane, Juggernaut and Spellbreaker are
-   worth more than it thinks, Rapid Recharge and Extra Charge less.
-3. **A gate.** Every change must raise the agreement with Street Brawl on heroes it was not fitted on
-   (`judge.py`; the number is measured again after the fixes). Changes that do not are thrown away.
-4. **Real engine as a referee.** An open-source server framework can put bots with fixed items into
-   the real game on a Windows PC. A few hundred fights would check the damage rules. Needs the
-   owner's PC, about 35 GB, and a decision: it is unofficial, and Valve's terms neither allow nor
-   forbid it clearly. Never with the player's own game client, never on Valve's servers.
+1. **Numbers from the training mode.** The owner has a list of nine short tests for the Hero Sandbox,
+   with what the Simulation expects. Each one settles a rule that is only guessed so far.
+2. **Known mistakes in the fights**, to repair next: charges are thrown every 1.5 seconds (the game
+   has a wait of its own, 5 seconds for Kinetic Pulse), so Rapid Recharge and Extra Charge look too
+   good; Baba's three pellets count as one hit; every barrier lasts 8 seconds; Superior Duration does
+   not lengthen items; two faults with stuns; headshot bonuses that differ by hero are missing.
+3. **Better eyes.** Replays can be asked by SQL at deadlock-api.com: distances, who is hit by what,
+   how long buffs are up. That replaces the judged numbers in `effects/` by measured ones.
+4. **A gate.** Every change must raise the agreement with Street Brawl on heroes it was not fitted on
+   (`judge.py`: 0.46 now over all heroes). Changes that do not are thrown away.
 5. **Proof.** Only real games prove a build: publish it in the game, and the API counts its matches.
    To see a 2 point gain takes about 5,000 of them.
+6. **Real engine as a referee**, only if the owner decides so: an open-source server framework can put
+   bots with fixed items into the real game on a Windows PC (about 35 GB). It is unofficial, and
+   Valve's terms neither allow nor forbid it clearly. Never with the player's own game client, never
+   on Valve's servers.
 
-After a patch: write the changed items and abilities anew (`effects/FORMAT.md`), then `measure`,
-`setups`, `calibrate`, `judge`.
+After a patch: write the changed items and abilities anew (`effects/FORMAT.md`), then all commands
+above from the top.
 
 ## Where the ideas and rules come from
 
