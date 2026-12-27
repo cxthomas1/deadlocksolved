@@ -57,6 +57,8 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # once
 
 A full run takes about 25 minutes the first time (15 of them downloading). No key is needed. With `DEADLOCK_API_KEY` in `.env` the hourly budget is 8 times larger.
 
+Runs on Linux and macOS. On Windows use WSL2: `ratelimit.py` needs `fcntl`, which Windows lacks.
+
 ## Architecture
 
 `src/deadlock_solved/`
@@ -328,7 +330,7 @@ The owner's names:
 - **Version 3** is merge commit `6c8b2d3`: version 2 plus Street Brawl. The page shows it since 26
   December 2026.
 - **Version 4** is merge commit `72ff3a3`: version 3 plus "Worth trying", and the Simulation as a tool
-  of its own. Ready for the page since 27 December 2026.
+  of its own. The page shows it since 27 December 2026.
 
 "Go back to version 1" means the "Everything" line below for the code, then `render` for the page.
 "Go back to version 2" means taking out version 4 and then Street Brawl, see below. "Go back to
