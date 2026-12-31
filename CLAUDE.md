@@ -44,11 +44,13 @@ These live in `config.py`; `fetch.py` re-checks mode and rank on every match it 
 
 ```powershell
 py -3.13 -m venv .venv; .venv\Scripts\pip install -e '.[dev]'   # once
-.venv\Scripts\deadlock-solved all      # fetch + build + types + long + lane + brawl + render -> site/index.html
+.venv\Scripts\deadlock-solved all      # fetch + build + types + long + timing + lane + instead + brawl + render -> site/index.html
 .venv\Scripts\deadlock-solved fetch    # only pull new matches (resumes where it stopped)
 .venv\Scripts\deadlock-solved build    # only recompute builds from downloaded matches
 .venv\Scripts\deadlock-solved types    # only recompute the gun, vitality and spirit builds (2 minutes)
 .venv\Scripts\deadlock-solved long     # only recompute how the builds go on in a long game (1 minute)
+.venv\Scripts\deadlock-solved timing   # only look again for long-game buys that come too late (10 seconds)
+.venv\Scripts\deadlock-solved instead  # only find again which buy an optional item replaces (seconds)
 .venv\Scripts\deadlock-solved lane     # only recount the healing items bought in lane (seconds)
 .venv\Scripts\deadlock-solved brawl    # pull new Street Brawl matches and rank the items (3 minutes)
 .venv\Scripts\deadlock-solved render   # only rebuild the page from what is in data/
@@ -87,6 +89,8 @@ if they run in parallel, keep each file together (`-n 8 --dist loadfile`, needs 
 | `build.py` | runs all heroes in parallel, validates on held-out games -> `data/builds/*.json` |
 | `bytype.py` | a gun, a vitality and a spirit build per hero -> `data/types/*.json` |
 | `longgame.py` | how every build goes on up to the last level -> `data/long/*.json` |
+| `timing.py` | which long-game buys come later than anybody makes them -> `data/timing.json` |
+| `instead.py` | which buy of an order each optional item replaces -> `data/instead.json` |
 | `lane.py` | which healing items are bought in lane -> `data/lane.json` |
 | `quick.js`, `quick.css` | the top of a hero page (the whole build at a glance) and the JPG |
 | `brawl_games.py` | Street Brawl matches: half-hour windows -> `data/brawl/matches/`, and reading them |
@@ -198,6 +202,37 @@ after both, only reads them and writes only `data/long/`. No other stage imports
 - Each late part names the order it belongs to, with its sales. After `types` or `build`, run
   `long` again: where an order changed, the page leaves the late part out and the log says so.
 
+### Buys that come too late (`timing.py`)
+
+Agreed with the owner on 31 December 2026. The long-game part goes on with what most players of long
+games own, but many bought that early: Rem's Trophy Collector came at 36,800 souls, and none of the
+2,068 players who got there without it still bought it.
+
+- **It never changes a build**, nor `data/long/`. It writes one file, and only the page's long-game
+  buys differ. No other stage imports it; `test_timing.py` checks all of this.
+- The rule: of the build's players who got that far without the item, under 5% (`HARDLY`) still buy
+  it. Fewer than 100 such players (`ENOUGH`) say nothing, so little is found right after a patch.
+- The item is taken out only if the rest is still legal, keeps its type ahead and reaches the last
+  level. Else it stays and says when it is usually bought. Most stay for that last reason.
+- Judged on the first 80% of games and looked at in the last 20%: 3 to 4% of players bought flagged
+  items later, 11 to 13% the others. It says what players do, not what wins.
+- Tried and dropped: "under 5% of its owners bought it this late". It made no difference on unseen
+  games, since it mostly finds items that few games are long enough for.
+- If it fails, `all` goes on and does not end with an error (`QUIET` in `cli.py`).
+
+### What an optional item replaces (`instead.py`)
+
+The owner's wish of 31 December 2026: an optional item must name the buy it takes the place of.
+
+- **It never changes a build.** It writes one file; no other stage imports it (`test_instead.py`).
+- Players of the build are compared once they have spent the same: which buy do those with the item
+  lack more often than those without? It must be bought at about the same time, and `economy.walk`
+  must allow the order with the swap. Of the buys they clearly skip, one of the same price wins.
+- Tried on the last 20% of games: 96% of the swaps found in the first 80% still held.
+- Where players clearly skip nothing the page says "an extra buy". Going by price alone was tried
+  and dropped: only 29% of those held.
+- It says what players leave out, not that the swap wins more. Each swap is checked on its own.
+
 ### Street Brawl (`brawl_games.py`, `brawl.py`)
 
 **This stage must never change any build** (owner's rule). It has its own matches, its own folder
@@ -224,6 +259,11 @@ of the same day, and `render` leaves the whole part out if there are no lists.
   lack look good. A hero under `MIN_GAMES` gets no list.
 - **Step 2, hero by hero.** The same on what step 1 leaves unexplained: what the item does more or
   less on this hero, and how the ability points were spent.
+- **How it looks** (the owner's wish, 31 December 2026, after their other Solved page): no tabs. A hero
+  page has the ability points on top and then all five tiers under each other, with Great, Good, Fine
+  and Skip. These words go by the number itself (`sbBand`: 1.5, 0.5 and -0.5), so they never
+  disagree with the order; colour says what is beyond luck. A tap on an item opens its card. The
+  front page shows every hero's three best items of each tier. Checks and method are folded shut.
 - **An item's number** is in points of round win chance, for each round it is held, next to the
   usual pick of this hero's players from the same tier. `up` says what a tier more is worth and
   `enhanced` what the enhanced version adds, so they can be added up.
@@ -264,14 +304,24 @@ Agreed with the owner on 31 December 2026: in a match there is no time to scroll
 hero page holds the whole build on one screen: the order in Lane, Mid and Late, the ability grid and
 the optional items. "Save JPG" draws only the order and the abilities.
 
-Also the owner's order for the page: the player builds stand above the build, the ability order comes before
-"Other ways to start", and inventories and notes are at the bottom ("About this build").
+Also the owner's order for the page: the player builds stand above the build, and inventories and notes
+are at the bottom ("About this build"). The sections "Item order in detail" and "Ability order" were
+taken out on 31 December 2026 (the owner's wish): the top of the page shows both. What only they
+warned of is in "About this build".
+
+**Little text, let the pictures talk** (the owner, 31 December 2026). An item, an arrow and an item or
+ability say most of it. Everything to read (why these items, all swaps, answers, notes) is folded shut
+under the build. Do not add sentences outside the folds. How many games a number rests on is in the
+title of its picture where it is not next to it.
 
 - The ability grid (icons, ● and the point costs, a row per ability) looks like the game. The owner
   likes it: keep it as it is, also in the JPG.
-- The colours are the game's: cream, gold and red from the API's `generic-data`, on dark brown. The
-  JPG reads them from the page's CSS.
+- The colours (bottle green, candle gold, parchment) and the alley picture (`alley.webp`, the game's
+  own art) are those of the owner's other Solved page (the owner's wish). The JPG reads the colours from the
+  page's CSS.
 - `quick.js` only shows what the builds already hold. Swaps and answers that lean worse are left out.
+- **Lane healing says only "Buy it 1st or 2nd."** (the owner, 31 December 2026: any later and it does
+  not matter). No shares, win numbers or swap next to it; `lane.json` still holds them.
 - `lane.py` never changes a build. No other stage imports it, and `test_lane.py` checks this. If it
   fails or belongs to older builds, the page goes without it.
 - Healing items are found by what they do (`HEALS`, `LIFESTEAL`), tiers 1 and 2 only. How many

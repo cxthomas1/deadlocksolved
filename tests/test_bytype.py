@@ -291,7 +291,7 @@ def test_the_original_builds_never_change(project):
 
 def test_the_original_code_does_not_know_about_types():
     folder = Path(build.__file__).parent
-    top = {"bytype.py", "longgame.py", "cli.py", "render.py"}
+    top = {"bytype.py", "longgame.py", "timing.py", "instead.py", "cli.py", "render.py"}
     for file in folder.glob("*.py"):
         text = "" if file.name in top else file.read_text()
         assert "bytype" not in text and "data/types" not in text

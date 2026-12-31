@@ -14,28 +14,36 @@ const qK=x=>`${(x/1000).toFixed(1)}k`,qUntil=r=>{const p=r.buys[r.buys.length-1]
 const qMaxed=s=>s.abilities.steps.filter(x=>x.level==3).map(x=>x.ability);
 const qPrice=p=>(p.from.length?'+':'')+n0(p.price);  // an upgrade costs what is left to pay
 const qTile=({p,n,to})=>`<li class="${item(p.item).s}${to?' gone':''}"><i>${n}</i>${pic(p.item)}<b>${esc(item(p.item).n)}</b><span>${qPrice(p)}${to&&!to.sold?`, into ${to.n}`:''}</span>${p.imbue?`<span>on ${esc(abil(p.imbue).n)}</span>`:''}${to&&to.sold?`<span class="out">${qGone(to)}</span>`:''}</li>`;
-const qOpt=(i,text)=>`<li>${pic(i)}<p><b>${esc(item(i).n)}</b> ${text}</p></li>`;
+// Which buy an optional item takes the place of, and what that costs. Without `instead`: nothing.
+const EARLY='Buy it 1st or 2nd';  // healing for the lane is of no use later (the owner's rule)
+const qHeals=(s,i)=>s.healing&&s.healing.options.some(r=>r.item==i),qSouls=x=>(x>0?'+':'−')+n0(Math.abs(x));
+const qCost=(s,i)=>{const r=(s.instead||{})[i];return!r||qHeals(s,i)?'':[r.costs?`${qSouls(r.costs)} now`:'',r.then==null?'':`${qSouls(r.more)} at buy ${r.then+1}`].filter(Boolean).join(', ')};
+// In words, for the tables.
+const qFor=(s,i)=>{if(qHeals(s,i))return EARLY;const r=(s.instead||{})[i],c=qCost(s,i);return r?`<b>Replaces buy ${r.buy+1}, ${esc(item(s.path[r.buy].item).n)}</b>${c?` (${c})`:''}`:s.instead?'Extra buy':''};
+// In pictures: the item, an arrow, and the buy it replaces with its number.
+const qOpt=(s,i,text)=>{const r=qHeals(s,i)?null:(s.instead||{})[i],o=r&&s.path[r.buy].item,c=qCost(s,i);
+ return`<li>${pic(i)}${r?`<i>→</i><span class="q-old">${pic(o)}<u>${r.buy+1}</u></span>`:''}<p><b>${esc(item(i).n)}</b>${r?`<span>for <b>${esc(item(o).n)}</b></span>`:qHeals(s,i)?`<span>${EARLY}</span>`:s.instead?'<span>extra buy</span>':''}${text||c?`<span>${[text,c].filter(Boolean).join(' · ')}</span>`:''}</p></li>`};
 function qHealing(h,s){
- const x=s.healing;if(!x)return'';
- const own=x.own.map(n=>`<b>${esc(item(s.path[n].item).n)}</b> (buy ${n+1})`);
- const row=r=>{const w=r.worth,v=w&&V[w.verdict];
-  return qOpt(r.item,`${n0(item(r.item).c)} souls, around ${clock(r.time)}.${r.into==null?'':` Goes into buy ${r.into+1}.`}<br>${pc(r.share)} of ${esc(h.name)} players buy it in lane${r.few?', so it is rare here':''}.${w?`<br><span class="v ${v[0]}" style="white-space:normal">${v[1][0]} ${sg(w.mean)} (${sg(w.low)} to ${sg(w.high)}), all heroes</span>`:''}`)};
- return`<section><h3>Lane healing</h3>${own.length?`<p>Already in this build: ${own.join(', ')}.</p>`:''}${x.options.length?`<ul>${x.options.map(row).join('')}</ul><p class="small" style="margin-top:6px">An extra buy if you lose too much health. From ${n0(x.games)} ${esc(h.name)} games, all builds. ▲▼ is points of win rate against other lane buys of the same tier.</p>`:own.length?'':`<p>${esc(h.name)} players hardly ever buy any.</p>`}</section>`}
+ const x=s.healing;if(!x||!x.own.length&&!x.options.length)return'';
+ return`<section><h3>Lane healing</h3><ul>${x.own.map(n=>`<li>${pic(s.path[n].item)}<p><b>${esc(item(s.path[n].item).n)}</b><span>in this build, buy ${n+1}</span></p></li>`).join('')}${x.options.map(r=>qOpt(s,r.item,'')).join('')}</ul></section>`}
+// What long games would add far later than players really buy it.
+function qEarly(s,used){
+ const a=(s.longer&&s.longer.early||[]).filter(x=>!used.has(x.item));a.forEach(x=>used.add(x.item));
+ return a.length?`<section><h3>Early or not at all</h3><ul>${a.map(x=>qOpt(s,x.item,`by ${qK(x.usual)} souls`)).join('')}</ul></section>`:''}
 const qFine=e=>e&&!['clearly worse','leans worse','not enough data'].includes(e.verdict);
 function qSwaps(s,used){
- const a=s.situational.filter(r=>qFine(r.effect)&&!used.has(r.item)).slice(0,3);a.forEach(r=>used.add(r.item));
- // The step of the order at which similar players bought it instead, if it costs the same.
- const step=i=>s.path.map((p,n)=>({n,x:p.alternatives.find(a=>a.item==i)})).filter(r=>r.x&&item(s.path[r.n].item).c==item(i).c).sort((a,b)=>b.x.share-a.x.share)[0];
- return a.length?`<section><h3>Good swaps</h3><ul>${a.map(r=>{const t=step(r.item);return qOpt(r.item,`${n0(item(r.item).c)}, ${t?`instead of buy ${t.n+1}, ${esc(item(s.path[t.n].item).n)}`:`around ${clock(r.time)}`}. ${pc(r.rate)} buy it.`)}).join('')}</ul></section>`:''}
+ const a=s.situational.filter(r=>qFine(r.effect)&&!used.has(r.item)&&(!s.instead||s.instead[r.item])).slice(0,3);a.forEach(r=>used.add(r.item));
+ return a.length?`<section><h3>Good swaps</h3><ul>${a.map(r=>qOpt(s,r.item,r.time==null?'':`around ${clock(r.time)}`)).join('')}</ul></section>`:''}
+const qFace=id=>{const h=H.find(h=>h.id==id),n=esc(D.names[id]);return h?`<span class="q-foe" role="img" aria-label="${n}" title="${n}">${face(h)}</span>`:n};
 function qFoes(s,used){
  const a=s.counters.filter(r=>!r.in_path&&qFine(r.effect)&&!used.has(r.item)).slice(0,3);
- return a.length?`<section><h3>Against certain heroes</h3><ul>${a.map(r=>qOpt(r.item,`${n0(item(r.item).c)}, more often bought against ${r.heroes.slice(0,3).map(t=>esc(D.names[t.hero])).join(', ')}.`)).join('')}</ul></section>`:''}
-function quick(h,s,name){return safely(()=>{
+ return a.length?`<section><h3>Against certain heroes</h3><ul>${a.map(r=>qOpt(s,r.item,'').replace('</p></li>',`<span class="q-foes">vs ${r.heroes.slice(0,3).map(t=>qFace(t.hero)).join('')}</span></p></li>`)).join('')}</ul></section>`:''}
+function quick(h,s,name,sure=''){return safely(()=>{
  if(!s.path)return'';
- const used=new Set([...qAll(s).map(p=>p.item),...(s.healing?s.healing.options.map(r=>r.item):[])]),opt=qHealing(h,s)+qSwaps(s,used)+qFoes(s,used);
- return`<section class="quick" aria-label="The build at a glance"><div class="q-top"><h2>${esc(name)} build</h2><span class="dim small">Dashed: built into, or sold for, the buy with that number</span><button id="qsave" type="button">Save JPG</button></div>
+ const used=new Set([...qAll(s).map(p=>p.item),...(s.healing?s.healing.options.map(r=>r.item):[])]),opt=qHealing(h,s)+qEarly(s,used)+qSwaps(s,used)+qFoes(s,used);
+ return`<section class="quick" aria-label="The build at a glance"><div class="q-top"><h2>${esc(name)} build</h2>${sure}<span class="dim small">Dashed: not kept</span><button id="qsave" type="button">Save JPG</button></div>
  <div class="q-main"${opt?'':' style="grid-template-columns:minmax(0,1fr)"'}><div><div class="q-rows">${qRows(s).map(r=>`<div class="q-row"><p><b>${QSTAGE[r.k]}</b> ${qUntil(r)}</p><ol class="q-items">${r.buys.map(qTile).join('')}</ol></div>`).join('')}</div>
- <div class="q-ab"><p>Finish ${qMaxed(s).map(a=>`<b>${esc(abil(a).n)}</b>`).join(', then ')}.</p>${abGrid(h,s)}</div></div>${opt?`<div class="q-opt">${opt}</div>`:''}</div></section>`})}
+ <div class="q-ab"><p>Finish ${qMaxed(s).map(a=>`<b>${esc(abil(a).n)}</b>`).join(', then ')}.</p>${abGrid(h,s)}</div></div>${opt?`<div class="q-opt">${s.instead?'<p class="q-key">Optional → what it replaces</p>':''}${opt}</div>`:''}</div></section>`})}
 
 // ---- the picture: the build order and the ability order, nothing else ----
 // The icon sheets are inside the page's styles. Each is read once.
