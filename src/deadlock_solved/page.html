@@ -323,7 +323,7 @@ $('find').onchange=e=>{const words=t=>slug(t).split('-').filter(w=>w&&w!='and'&&
  $('miss').textContent=h?'':`No hero called “${e.target.value}”`;if(h){location.hash=/brawl$/.test(location.hash)&&D.brawl&&D.brawl.heroes[by[h].id]?h+'-brawl':h;e.target.value='';$('view').focus({preventScroll:true})}};
 $('find').oninput=()=>{$('miss').textContent=''};
 $('find').onkeydown=e=>{if(e.key=='Enter')e.target.onchange(e)};
-$('foot').innerHTML=`<p>Data: deadlock-api.com, ranked normal-mode matches with an average rank of Oracle 1 or higher, ${span}. Built ${day(D.built_at)}. Not affiliated with Valve.</p>${F.run&&F.run.event_windows_skipped?`<p>Matches after ${day(F.last_match)} are left out because the Broker event hands out free items in ranked, which changes what people buy.</p>`:''}`;
+$('foot').innerHTML=`<p>Data: deadlock-api.com, ranked normal-mode matches with an average rank of Oracle 1 or higher, ${span}. Built ${day(D.built_at)}. Not affiliated with Valve.</p>`;
 // New pages open at the top; Back and Forward return to where you were.
 const at={};let here=0,last=0;history.scrollRestoration='manual';
 const land=()=>{const old=history.state&&history.state.page;here=old||++last;last=Math.max(last,here);if(!old)history.replaceState({page:here},'');scrollTo({top:at[here]||0,behavior:'instant'})};
