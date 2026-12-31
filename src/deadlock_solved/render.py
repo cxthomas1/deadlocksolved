@@ -117,6 +117,7 @@ def page_data(
     brawl: Path | None = None,
     worth: Path | None = None,
     healing: Path | None = None,
+    timing: Path | None = None,
 ) -> dict:
     summary = json.loads((builds / "summary.json").read_text())
     type_facts, by_type = load_extra(types, summary["built_at"])
@@ -140,6 +141,9 @@ def page_data(
         heroes.append(hero)
     if long_facts and (n := sum(_with_longer(h, by_long.get(h["id"])) for h in heroes)):
         log.warning("%d builds without their long part, run `deadlock-solved long`", n)
+    from . import timing as late_buys  # it reads this module
+
+    late_buys.add(timing, summary["built_at"], heroes)
     heroes.sort(key=lambda h: h["name"])
     extra = {"types": type_facts, "long": long_facts, "brawl": load_brawl(brawl, assets)}
     ideas = worth_file.load(worth, summary["built_at"], heroes, assets.catalog.items, assets.heroes)
@@ -203,8 +207,9 @@ def render(
     brawl: Path | None = None,
     worth: Path | None = None,
     healing: Path | None = None,
+    timing: Path | None = None,
 ) -> Path:
-    data = page_data(assets, builds, types, long, brawl, worth, healing)
+    data = page_data(assets, builds, types, long, brawl, worth, healing, timing)
     css = _icons(client, assets, data)
     # "</" inside a script element could end it early.
     text = json.dumps(_rounded(data), separators=(",", ":"), allow_nan=False).replace("</", "<\\/")

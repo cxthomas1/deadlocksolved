@@ -44,11 +44,12 @@ These live in `config.py`; `fetch.py` re-checks mode and rank on every match it 
 
 ```powershell
 py -3.13 -m venv .venv; .venv\Scripts\pip install -e '.[dev]'   # once
-.venv\Scripts\deadlock-solved all      # fetch + build + types + long + lane + brawl + render -> site/index.html
+.venv\Scripts\deadlock-solved all      # fetch + build + types + long + timing + lane + brawl + render -> site/index.html
 .venv\Scripts\deadlock-solved fetch    # only pull new matches (resumes where it stopped)
 .venv\Scripts\deadlock-solved build    # only recompute builds from downloaded matches
 .venv\Scripts\deadlock-solved types    # only recompute the gun, vitality and spirit builds (2 minutes)
 .venv\Scripts\deadlock-solved long     # only recompute how the builds go on in a long game (1 minute)
+.venv\Scripts\deadlock-solved timing   # only look again for long-game buys that come too late (10 seconds)
 .venv\Scripts\deadlock-solved lane     # only recount the healing items bought in lane (seconds)
 .venv\Scripts\deadlock-solved brawl    # pull new Street Brawl matches and rank the items (3 minutes)
 .venv\Scripts\deadlock-solved render   # only rebuild the page from what is in data/
@@ -87,6 +88,7 @@ if they run in parallel, keep each file together (`-n 8 --dist loadfile`, needs 
 | `build.py` | runs all heroes in parallel, validates on held-out games -> `data/builds/*.json` |
 | `bytype.py` | a gun, a vitality and a spirit build per hero -> `data/types/*.json` |
 | `longgame.py` | how every build goes on up to the last level -> `data/long/*.json` |
+| `timing.py` | which long-game buys come later than anybody makes them -> `data/timing.json` |
 | `lane.py` | which healing items are bought in lane -> `data/lane.json` |
 | `quick.js`, `quick.css` | the top of a hero page (the whole build at a glance) and the JPG |
 | `brawl_games.py` | Street Brawl matches: half-hour windows -> `data/brawl/matches/`, and reading them |
@@ -197,6 +199,24 @@ after both, only reads them and writes only `data/long/`. No other stage imports
   other item is no fair rival: nobody wants most of them.
 - Each late part names the order it belongs to, with its sales. After `types` or `build`, run
   `long` again: where an order changed, the page leaves the late part out and the log says so.
+
+### Buys that come too late (`timing.py`)
+
+Agreed with the owner on 31 December 2026. The long-game part goes on with what most players of long
+games own, but many bought that early: Rem's Trophy Collector came at 36,800 souls, and none of the
+2,068 players who got there without it still bought it.
+
+- **It never changes a build**, nor `data/long/`. It writes one file, and only the page's long-game
+  buys differ. No other stage imports it; `test_timing.py` checks all of this.
+- The rule: of the build's players who got that far without the item, under 5% (`HARDLY`) still buy
+  it. Fewer than 100 such players (`ENOUGH`) say nothing, so little is found right after a patch.
+- The item is taken out only if the rest is still legal, keeps its type ahead and reaches the last
+  level. Else it stays and says when it is usually bought. Most stay for that last reason.
+- Judged on the first 80% of games and looked at in the last 20%: 3 to 4% of players bought flagged
+  items later, 11 to 13% the others. It says what players do, not what wins.
+- Tried and dropped: "under 5% of its owners bought it this late". It made no difference on unseen
+  games, since it mostly finds items that few games are long enough for.
+- If it fails, `all` goes on and does not end with an error (`QUIET` in `cli.py`).
 
 ### Street Brawl (`brawl_games.py`, `brawl.py`)
 

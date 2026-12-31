@@ -21,6 +21,10 @@ function qHealing(h,s){
  const row=r=>{const w=r.worth,v=w&&V[w.verdict];
   return qOpt(r.item,`${n0(item(r.item).c)} souls, around ${clock(r.time)}.${r.into==null?'':` Goes into buy ${r.into+1}.`}<br>${pc(r.share)} of ${esc(h.name)} players buy it in lane${r.few?', so it is rare here':''}.${w?`<br><span class="v ${v[0]}" style="white-space:normal">${v[1][0]} ${sg(w.mean)} (${sg(w.low)} to ${sg(w.high)}), all heroes</span>`:''}`)};
  return`<section><h3>Lane healing</h3>${own.length?`<p>Already in this build: ${own.join(', ')}.</p>`:''}${x.options.length?`<ul>${x.options.map(row).join('')}</ul><p class="small" style="margin-top:6px">An extra buy if you lose too much health. From ${n0(x.games)} ${esc(h.name)} games, all builds. ▲▼ is points of win rate against other lane buys of the same tier.</p>`:own.length?'':`<p>${esc(h.name)} players hardly ever buy any.</p>`}</section>`}
+// What long games would add far later than players really buy it.
+function qEarly(s,used){
+ const a=(s.longer&&s.longer.early||[]).filter(x=>!used.has(x.item));a.forEach(x=>used.add(x.item));
+ return a.length?`<section><h3>Early or not at all</h3><ul>${a.map(x=>qOpt(x.item,`${n0(item(x.item).c)}, usually bought around ${n0(x.usual)} souls. ${pc(x.rate)} buy it, hardly anyone late.`)).join('')}</ul></section>`:''}
 const qFine=e=>e&&!['clearly worse','leans worse','not enough data'].includes(e.verdict);
 function qSwaps(s,used){
  const a=s.situational.filter(r=>qFine(r.effect)&&!used.has(r.item)).slice(0,3);a.forEach(r=>used.add(r.item));
@@ -32,7 +36,7 @@ function qFoes(s,used){
  return a.length?`<section><h3>Against certain heroes</h3><ul>${a.map(r=>qOpt(r.item,`${n0(item(r.item).c)}, more often bought against ${r.heroes.slice(0,3).map(t=>esc(D.names[t.hero])).join(', ')}.`)).join('')}</ul></section>`:''}
 function quick(h,s,name){return safely(()=>{
  if(!s.path)return'';
- const used=new Set([...qAll(s).map(p=>p.item),...(s.healing?s.healing.options.map(r=>r.item):[])]),opt=qHealing(h,s)+qSwaps(s,used)+qFoes(s,used);
+ const used=new Set([...qAll(s).map(p=>p.item),...(s.healing?s.healing.options.map(r=>r.item):[])]),opt=qHealing(h,s)+qEarly(s,used)+qSwaps(s,used)+qFoes(s,used);
  return`<section class="quick" aria-label="The build at a glance"><div class="q-top"><h2>${esc(name)} build</h2><span class="dim small">Dashed: built into, or sold for, the buy with that number</span><button id="qsave" type="button">Save JPG</button></div>
  <div class="q-main"${opt?'':' style="grid-template-columns:minmax(0,1fr)"'}><div><div class="q-rows">${qRows(s).map(r=>`<div class="q-row"><p><b>${QSTAGE[r.k]}</b> ${qUntil(r)}</p><ol class="q-items">${r.buys.map(qTile).join('')}</ol></div>`).join('')}</div>
  <div class="q-ab"><p>Finish ${qMaxed(s).map(a=>`<b>${esc(abil(a).n)}</b>`).join(', then ')}.</p>${abGrid(h,s)}</div></div>${opt?`<div class="q-opt">${opt}</div>`:''}</div></section>`})}
