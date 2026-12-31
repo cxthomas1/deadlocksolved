@@ -259,6 +259,11 @@ of the same day, and `render` leaves the whole part out if there are no lists.
   lack look good. A hero under `MIN_GAMES` gets no list.
 - **Step 2, hero by hero.** The same on what step 1 leaves unexplained: what the item does more or
   less on this hero, and how the ability points were spent.
+- **How it looks** (the owner's wish, 31 December 2026, after their other Solved page): no tabs. A hero
+  page has the ability points on top and then all five tiers under each other, with Great, Good, Fine
+  and Skip. These words go by the number itself (`sbBand`: 1.5, 0.5 and -0.5), so they never
+  disagree with the order; colour says what is beyond luck. A tap on an item opens its card. The
+  front page shows every hero's three best items of each tier. Checks and method are folded shut.
 - **An item's number** is in points of round win chance, for each round it is held, next to the
   usual pick of this hero's players from the same tier. `up` says what a tier more is worth and
   `enhanced` what the enhanced version adds, so they can be added up.

@@ -323,7 +323,7 @@ function route(){
 $('names').innerHTML=H.map(h=>`<option value="${esc(h.name)}">`).join('');
 $('find').onchange=e=>{const words=t=>slug(t).split('-').filter(w=>w&&w!='and'&&w!='the'),q=words(e.target.value);if(!q.length)return;
  const hit=Object.keys(by).filter(k=>q.every(w=>words(k).some(x=>x.startsWith(w)))),h=by[slug(e.target.value)]?slug(e.target.value):hit[0];
- $('miss').textContent=h?'':`No hero called “${e.target.value}”`;if(h){location.hash=h;e.target.value='';e.target.blur()}};
+ $('miss').textContent=h?'':`No hero called “${e.target.value}”`;if(h){location.hash=/brawl$/.test(location.hash)&&D.brawl&&D.brawl.heroes[by[h].id]?h+'-brawl':h;e.target.value='';e.target.blur()}};
 $('find').oninput=()=>{$('miss').textContent=''};
 $('find').onkeydown=e=>{if(e.key=='Enter')e.target.onchange(e)};
 $('foot').innerHTML=`<p>Data: deadlock-api.com, ranked normal-mode matches with an average rank of Oracle 1 or higher, ${span}. Built ${day(D.built_at)}. Not affiliated with Valve.</p>${F.run&&F.run.event_windows_skipped?`<p>Matches after ${day(F.last_match)} are left out because the Broker event hands out free items in ranked, which changes what people buy.</p>`:''}`;
