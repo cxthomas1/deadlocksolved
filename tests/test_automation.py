@@ -134,6 +134,18 @@ def test_when_a_new_page_is_due():
     assert not due.due(made(NOW - 9 * DAY), NOW - 3600, NOW)[0]
 
 
+def test_days_after_a_patch():
+    """The daily runs of two weeks around a patch: which of them make a new page?"""
+    patch, live, made_on = NOW + 5 * 3600, made(NOW - 3 * DAY), []
+    for day in range(15):
+        now = NOW + day * DAY
+        known = patch if now >= patch else NOW - 20 * DAY
+        if due.due(live, known, now)[0]:
+            live = made(now + 3600, patch=known)
+            made_on.append(round((now - patch) / DAY, 1))
+    assert made_on == [1.8, 3.8, 10.8]
+
+
 def test_posts_that_came_out_long_after_the_update():
     assert due.odd_date("08-22-2026 Update", 1_789_598_488)  # came out on 16 September
     assert due.odd_date("Minor Update - 11-30-2026", 1_796_052_223) is None

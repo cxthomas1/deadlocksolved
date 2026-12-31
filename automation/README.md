@@ -8,7 +8,7 @@ Cloudflare. No computer of ours and no AI is needed. Nothing in `src/` knows abo
 Every day at 9:23 UTC `.github/workflows/update.yml` starts:
 
 1. `due.py` compares the live page with the newest balance patch. A new page is due a week after the
-   last one, or a day after a patch.
+   last one, a day after a patch, and once more three days after it.
 2. New matches are downloaded and saved, also on days without a new page.
 3. If a page is due: `all`, then "Worth trying" (`worth_trying.sh`; the page is whole without it).
 4. `check_page.py` looks for anything missing, old, mixed or odd. `open_pages.cjs` opens every page

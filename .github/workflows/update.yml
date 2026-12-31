@@ -1,4 +1,4 @@
-# Makes a new page every week, or a day after a balance patch, with nobody's computer running.
+# Makes a new page every week, and one and three days after a balance patch, with nobody's computer running.
 # How it works, how to switch it on and off, and what to do if it fails: automation/README.md
 name: Update
 

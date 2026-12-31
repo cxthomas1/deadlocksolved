@@ -2,8 +2,9 @@
 
     python automation/due.py <live page>      # writes run=true or run=false for the workflow
 
-A new page is due a week after the last one, or a day after a balance patch. It stops with an error
-if the patch post looks odd, because then a person has to say when the balance really began.
+A new page is due a week after the last one, a day after a balance patch, and once more three days
+after it, when there is much more to go by (owner's wish). It stops with an error if the patch
+post looks odd, because then a person has to say when the balance really began.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import page
 HOUR = 3600
 WEEK = 6.5 * 24 * HOUR  # a little less, since scheduled runs start late
 AFTER_PATCH = 24 * HOUR
+AGAIN = 72 * HOUR  # after the patch: the first page was made from little data
 APART = 2  # days between the date in a post's title and the day it came out
 
 
@@ -45,6 +47,8 @@ def due(live: dict, patch_start: int, now: float) -> tuple[bool, str]:
         if since < AFTER_PATCH:
             return False, f"new patch, only {since / HOUR:.0f} hours old: too few matches yet"
         return True, "new balance patch"
+    if live["built_at"] < patch_start + AGAIN <= now:
+        return True, "three days since the balance patch, and the live page is from before that"
     if age >= WEEK:
         return True, f"the live page is {age / HOUR / 24:.0f} days old"
     return False, f"the live page is only {age / HOUR / 24:.1f} days old"
