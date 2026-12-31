@@ -44,11 +44,12 @@ These live in `config.py`; `fetch.py` re-checks mode and rank on every match it 
 
 ```powershell
 py -3.13 -m venv .venv; .venv\Scripts\pip install -e '.[dev]'   # once
-.venv\Scripts\deadlock-solved all      # fetch + build + types + long + brawl + render -> site/index.html
+.venv\Scripts\deadlock-solved all      # fetch + build + types + long + lane + brawl + render -> site/index.html
 .venv\Scripts\deadlock-solved fetch    # only pull new matches (resumes where it stopped)
 .venv\Scripts\deadlock-solved build    # only recompute builds from downloaded matches
 .venv\Scripts\deadlock-solved types    # only recompute the gun, vitality and spirit builds (2 minutes)
 .venv\Scripts\deadlock-solved long     # only recompute how the builds go on in a long game (1 minute)
+.venv\Scripts\deadlock-solved lane     # only recount the healing items bought in lane (seconds)
 .venv\Scripts\deadlock-solved brawl    # pull new Street Brawl matches and rank the items (3 minutes)
 .venv\Scripts\deadlock-solved render   # only rebuild the page from what is in data/
 .venv\Scripts\python -m pytest -q      # tests (made-up games with known answers, tests/world.py)
@@ -86,6 +87,8 @@ if they run in parallel, keep each file together (`-n 8 --dist loadfile`, needs 
 | `build.py` | runs all heroes in parallel, validates on held-out games -> `data/builds/*.json` |
 | `bytype.py` | a gun, a vitality and a spirit build per hero -> `data/types/*.json` |
 | `longgame.py` | how every build goes on up to the last level -> `data/long/*.json` |
+| `lane.py` | which healing items are bought in lane -> `data/lane.json` |
+| `quick.js`, `quick.css` | the top of a hero page (the whole build at a glance) and the JPG |
 | `brawl_games.py` | Street Brawl matches: half-hour windows -> `data/brawl/matches/`, and reading them |
 | `brawl.py` | Street Brawl: what every item is worth -> `data/brawl/lists/*.json` |
 | `brawl.js`, `brawl.css` | how the Street Brawl part looks, put into the page if there are lists |
@@ -166,9 +169,10 @@ error.
   stage adds a "solved" build from all of the hero's games, and the hero's page opens with it.
   Tried with the first 8 hours of a patch: every hero still gets every build.
 
-### Luxury: if the game goes long (`longgame.py`)
+### If the game goes long (`longgame.py`)
 
-The page calls this part "Luxury" and shows it as the last stage of the item order (owner's wish).
+The page shows these buys as the end of the late game, marked "long game" (owner's wish, 31 December
+2026). There are only three stages: Lane, Mid and Late. It used to be a stage of its own, "Luxury".
 
 **This stage must never change the original builds or the typed ones** (owner's rule). It runs
 after both, only reads them and writes only `data/long/`. No other stage imports it, and
@@ -254,6 +258,31 @@ of the same day, and `render` leaves the whole part out if there are no lists.
   to 0.91 after eight.
 - If the wrong post is taken for the last change, set `DEADLOCK_SOLVED_BRAWL_START` (unix seconds).
 
+### The top of a hero page (`quick.js`) and lane healing (`lane.py`)
+
+Agreed with the owner on 31 December 2026: in a match there is no time to scroll. So the top of a
+hero page holds the whole build on one screen: the order in Lane, Mid and Late, the ability grid and
+the optional items. "Save JPG" draws only the order and the abilities.
+
+Also the owner's order for the page: the player builds stand above the build, the ability order comes before
+"Other ways to start", and inventories and notes are at the bottom ("About this build").
+
+- The ability grid (icons, ● and the point costs, a row per ability) looks like the game. The owner
+  likes it: keep it as it is, also in the JPG.
+- The colours are the game's: cream, gold and red from the API's `generic-data`, on dark brown. The
+  JPG reads them from the page's CSS.
+- `quick.js` only shows what the builds already hold. Swaps and answers that lean worse are left out.
+- `lane.py` never changes a build. No other stage imports it, and `test_lane.py` checks this. If it
+  fails or belongs to older builds, the page goes without it.
+- Healing items are found by what they do (`HEALS`, `LIFESTEAL`), tiers 1 and 2 only. How many
+  players of a hero buy one by 10:00 comes from `item-stats`, for all builds of the hero together.
+- Shown are the two most bought ones that the order lacks. One whose buyers clearly win less must be
+  bought by 10%. If nothing reaches 3%, the most bought one is shown and called rare.
+- The win effect comes from the API's `item-wpa-stats` and is that of **all heroes**: asked by hero,
+  under 7% of the number was the hero's own. The API counts whole days, so the first and last are left out.
+- The API cannot leave out matches with free event items here. That is fine while the window ends
+  before the event; look at it again if a window ever spans one.
+
 ### New patches and new heroes (`roster.py`)
 
 Run `all` again after a patch; nothing runs by itself. Heroes, items, prices, abilities and the
@@ -335,6 +364,8 @@ The owner's names:
   December 2026.
 - **Version 4** is merge commit `72ff3a3`: version 3 plus "Worth trying", and the Simulation as a tool
   of its own. The page shows it since 27 December 2026.
+- **Version 5** is the commit "Version 5: the whole build on top": version 4 plus the top of the hero
+  pages, Save JPG, lane healing, three stages and the game's colours. Live since 31 December 2026.
 
 "Go back to version 1" means the "Everything" line below for the code, then `render` for the page.
 "Go back to version 2" means taking out version 4 and then Street Brawl, see below. "Go back to
@@ -368,6 +399,8 @@ take out parts of version 2, take out Street Brawl first:
 - The last two take the step for new heroes out too, because the parts share lines in `cli.py`.
   Put it back by hand afterwards: `roster.py`, its test and its lines in `cli.py`.
 - The gun, vitality and spirit builds cannot go alone: Luxury uses their code.
+- The top of the hero pages, lane healing, the three stages and the new colours came after version 4
+  and share lines with it in `page.html`, `render.py` and `cli.py`: undo them before any of the above.
 
 Later commits may touch the same lines, so undo those first. Afterwards run `render`. The builds of
 version 1 are the same with or without all of this, so nothing has to be computed again.

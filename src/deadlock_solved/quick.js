@@ -1,0 +1,99 @@
+// The top of a hero page: everything needed during a match on one screen, and the same as a
+// picture. It only shows what the sections further down explain. Put in front of route() in
+// page.html, whose hero() and typed() call quick() and quickSave().
+const QSTAGE=['Lane','Mid','Late'];
+// What becomes of each buy: built into a later one, sold for a later one, or kept to the end.
+// The buys of a long game are the end of the late game.
+const qAll=s=>[...s.path,...(s.longer?s.longer.path:[])];
+const qBuys=s=>qAll(s).map((p,i,all)=>{
+ const k=all.findIndex((q,j)=>j>i&&(q.from.includes(p.item)||q.sell.some(x=>x.item==p.item))),q=all[k];
+ return{p,n:i+1,to:k<0?null:{n:k+1,sold:!q.from.includes(p.item)}}});
+const qRows=s=>{const b=qBuys(s);return stages(s).map((a,k)=>({k,end:k==2?s.typical_end:0,buys:[...a.map(p=>b[s.path.indexOf(p)]),...(k==2?b.slice(s.path.length):[])]})).filter(r=>r.buys.length)};
+const qGone=t=>t.sold?`sell at ${t.n}`:`goes into ${t.n}`;
+const qK=x=>`${(x/1000).toFixed(1)}k`,qUntil=r=>{const p=r.buys[r.buys.length-1].p;return`${p.time==null?'':`to ${clock(p.time)}, `}${qK(p.total)} souls${r.end&&p.total>r.end?`. Most games end around ${qK(r.end)}`:''}`};
+const qMaxed=s=>s.abilities.steps.filter(x=>x.level==3).map(x=>x.ability);
+const qPrice=p=>(p.from.length?'+':'')+n0(p.price);  // an upgrade costs what is left to pay
+const qTile=({p,n,to})=>`<li class="${item(p.item).s}${to?' gone':''}"><i>${n}</i>${pic(p.item)}<b>${esc(item(p.item).n)}</b><span>${qPrice(p)}${to&&!to.sold?`, into ${to.n}`:''}</span>${p.imbue?`<span>on ${esc(abil(p.imbue).n)}</span>`:''}${to&&to.sold?`<span class="out">${qGone(to)}</span>`:''}</li>`;
+const qOpt=(i,text)=>`<li>${pic(i)}<p><b>${esc(item(i).n)}</b> ${text}</p></li>`;
+function qHealing(h,s){
+ const x=s.healing;if(!x)return'';
+ const own=x.own.map(n=>`<b>${esc(item(s.path[n].item).n)}</b> (buy ${n+1})`);
+ const row=r=>{const w=r.worth,v=w&&V[w.verdict];
+  return qOpt(r.item,`${n0(item(r.item).c)} souls, around ${clock(r.time)}.${r.into==null?'':` Goes into buy ${r.into+1}.`}<br>${pc(r.share)} of ${esc(h.name)} players buy it in lane${r.few?', so it is rare here':''}.${w?`<br><span class="v ${v[0]}" style="white-space:normal">${v[1][0]} ${sg(w.mean)} (${sg(w.low)} to ${sg(w.high)}), all heroes</span>`:''}`)};
+ return`<section><h3>Lane healing</h3>${own.length?`<p>Already in this build: ${own.join(', ')}.</p>`:''}${x.options.length?`<ul>${x.options.map(row).join('')}</ul><p class="small" style="margin-top:6px">An extra buy if you lose too much health. From ${n0(x.games)} ${esc(h.name)} games, all builds. ▲▼ is points of win rate against other lane buys of the same tier.</p>`:own.length?'':`<p>${esc(h.name)} players hardly ever buy any.</p>`}</section>`}
+const qFine=e=>e&&!['clearly worse','leans worse','not enough data'].includes(e.verdict);
+function qSwaps(s,used){
+ const a=s.situational.filter(r=>qFine(r.effect)&&!used.has(r.item)).slice(0,3);a.forEach(r=>used.add(r.item));
+ // The step of the order at which similar players bought it instead, if it costs the same.
+ const step=i=>s.path.map((p,n)=>({n,x:p.alternatives.find(a=>a.item==i)})).filter(r=>r.x&&item(s.path[r.n].item).c==item(i).c).sort((a,b)=>b.x.share-a.x.share)[0];
+ return a.length?`<section><h3>Good swaps</h3><ul>${a.map(r=>{const t=step(r.item);return qOpt(r.item,`${n0(item(r.item).c)}, ${t?`instead of buy ${t.n+1}, ${esc(item(s.path[t.n].item).n)}`:`around ${clock(r.time)}`}. ${pc(r.rate)} buy it.`)}).join('')}</ul></section>`:''}
+function qFoes(s,used){
+ const a=s.counters.filter(r=>!r.in_path&&qFine(r.effect)&&!used.has(r.item)).slice(0,3);
+ return a.length?`<section><h3>Against certain heroes</h3><ul>${a.map(r=>qOpt(r.item,`${n0(item(r.item).c)}, more often bought against ${r.heroes.slice(0,3).map(t=>esc(D.names[t.hero])).join(', ')}.`)).join('')}</ul></section>`:''}
+function quick(h,s,name){return safely(()=>{
+ if(!s.path)return'';
+ const used=new Set([...qAll(s).map(p=>p.item),...(s.healing?s.healing.options.map(r=>r.item):[])]),opt=qHealing(h,s)+qSwaps(s,used)+qFoes(s,used);
+ return`<section class="quick" aria-label="The build at a glance"><div class="q-top"><h2>${esc(name)} build</h2><span class="dim small">Dashed: built into, or sold for, the buy with that number</span><button id="qsave" type="button">Save JPG</button></div>
+ <div class="q-main"${opt?'':' style="grid-template-columns:minmax(0,1fr)"'}><div><div class="q-rows">${qRows(s).map(r=>`<div class="q-row"><p><b>${QSTAGE[r.k]}</b> ${qUntil(r)}</p><ol class="q-items">${r.buys.map(qTile).join('')}</ol></div>`).join('')}</div>
+ <div class="q-ab"><p>Finish ${qMaxed(s).map(a=>`<b>${esc(abil(a).n)}</b>`).join(', then ')}.</p>${abGrid(h,s)}</div></div>${opt?`<div class="q-opt">${opt}</div>`:''}</div></section>`})}
+
+// ---- the picture: the build order and the ability order, nothing else ----
+// The icon sheets are inside the page's styles. Each is read once.
+const qSheets={};
+const qSheet=k=>qSheets[k]??=new Promise(done=>{
+ const e=document.createElement('span');e.className='i-'+k;e.hidden=true;document.body.append(e);
+ const url=(getComputedStyle(e).backgroundImage.match(/^url\("?(.*?)"?\)$/)||[])[1];e.remove();
+ if(!url)return done(null);
+ const img=new Image();img.onload=()=>done(img);img.onerror=()=>done(null);img.src=url});
+async function quickPicture(h,s,name){
+ // The colours of the page, so that both always match.
+ const css=getComputedStyle(document.documentElement),K=Object.fromEntries(['bg','panel','line','ink','dim','gold','bad','weapon','vitality','spirit'].map(k=>[k,css.getPropertyValue('--'+k).trim()]));
+ const FONT='"Alegreya Sans","Segoe UI",sans-serif',f=(px,w=700)=>`${w} ${px}px ${FONT}`;
+ await Promise.all([400,700,800].map(w=>document.fonts.load(`${w} 20px "Alegreya Sans"`).catch(()=>0)));
+ const [items,spells,faces]=await Promise.all(['item','spell','face'].map(qSheet));
+ const W=1080,M=30,COLS=7,GAP=10,TW=(W-2*M-GAP*(COLS-1))/COLS,TH=188,NAME=250,CELL=(W-2*M-NAME)/16,AH=46,rows=qRows(s),steps=s.abilities.steps;
+ const lines=r=>Math.ceil(r.buys.length/COLS),H=M+96+rows.reduce((a,r)=>a+44+lines(r)*(TH+GAP),0)+44+38+26+h.abilities.length*(AH+4)+48;
+ const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d',{alpha:false});
+ const box=(x,y,w,h,r,fill)=>{g.fillStyle=fill;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()};
+ const say=(t,x,y,font,fill=K.ink,align='left')=>{g.font=font;g.fillStyle=fill;g.textAlign=align;g.fillText(t,x,y)};
+ // Text that is cut into at most `max` lines and made smaller until it fits.
+ const wrap=(t,w,px,max)=>{for(;;px--){g.font=f(px);const out=[''];for(const word of t.split(' ')){const l=out[out.length-1],n=l?l+' '+word:word;if(g.measureText(n).width<=w||!l)out[out.length-1]=n;else out.push(word)}if(px<=11||out.length<=max&&out.every(l=>g.measureText(l).width<=w))return{px,out:out.slice(0,max)}}};
+ const art=(img,x,at,left,top,size)=>{
+  if(!img||!at)return say(x[0],left+size/2,top+size*.7,f(size*.6),K.ink,'center');
+  const cell=img.width/16,n=Math.round(img.height/cell),[a,b]=at.split(' ').map(parseFloat);
+  g.drawImage(img,Math.round(a/100*15)*cell,Math.round(b/100*(n-1))*cell,cell,cell,left,top,size,size)};
+ g.fillStyle=K.bg;g.fillRect(0,0,W,H);
+ let y=M;g.save();g.beginPath();g.roundRect(M,y,80,80,10);g.clip();g.fillStyle=h.color;g.fillRect(M,y,80,80);art(faces,h.name,h.at,M,y,80);g.restore();
+ say(h.name,M+98,y+38,f(42,800));say(`${name} build`,M+98,y+70,f(26,400),K.dim);y+=96;
+ for(const r of rows){
+  say(QSTAGE[r.k],M,y+30,f(26,800),K.gold);const x0=M+g.measureText(QSTAGE[r.k]).width+14;say(qUntil(r),x0,y+30,f(20,400),K.dim);y+=44;
+  r.buys.forEach(({p,n,to},i)=>{
+   const x=M+i%COLS*(TW+GAP),top=y+Math.floor(i/COLS)*(TH+GAP),mid=x+TW/2,it=item(p.item);
+   box(x,top,TW,TH,8,to?K.bg:K.panel);if(to){g.strokeStyle=K.dim;g.setLineDash([6,5]);g.lineWidth=2;g.beginPath();g.roundRect(x+1,top+1,TW-2,TH-2,8);g.stroke();g.setLineDash([])}
+   box(x,top,TW,6,[8,8,0,0],K[it.s]);art(items,it.n,it.at,mid-32,top+14,64);say(n,x+9,top+31,f(22,800));
+   const t=wrap(it.n,TW-10,19,2);let ty=top+98;t.out.forEach(l=>{say(l,mid,ty,f(t.px),K.ink,'center');ty+=20});
+   say(qPrice(p),mid,top+140,f(17,400),K.dim,'center');
+   let ny=top+159;for(const [note,col] of [p.imbue&&[`on ${abil(p.imbue).n}`,K.ink],to&&[qGone(to),to.sold?K.bad:K.dim]].filter(Boolean)){const q=wrap(note,TW-8,16,1);say(q.out[0],mid,ny,f(q.px),col,'center');ny+=19}});
+  y+=lines(r)*(TH+GAP)}
+ say('Abilities',M,y+30,f(26,800),K.gold);y+=44;
+ const last=wrap(`Finish ${qMaxed(s).map(a=>abil(a).n).join(', then ')}.`,W-2*M,20,1);say(last.out[0],M,y+22,f(last.px));y+=38;
+ for(let i=0;i<16;i++)say(i+1,M+NAME+i*CELL+(CELL-4)/2,y+18,f(17,400),K.dim,'center');y+=26;
+ h.abilities.forEach(id=>{
+  const a=abil(id),q=wrap(a.n,NAME-56,20,1);art(spells,a.n,a.at,M,y+4,38);say(q.out[0],M+48,y+30,f(q.px));
+  for(let i=0;i<16;i++){const x=steps[i],on=x&&x.ability==id,left=M+NAME+i*CELL;
+   box(left,y,CELL-4,AH,6,!on?K.panel:x.level?K.spirit:K.ink);if(on)say(x.level?x.cost:'●',left+(CELL-4)/2,y+31,f(22,800),x.level?'#1d0f33':K.bg,'center')}
+  y+=AH+4});
+ say('● unlocks the ability. Numbers are the ability points an upgrade costs.',M,y+22,f(17,400),K.dim);y+=22;
+ say(`Dashed: does not stay in the final build. Deadlock Solved, ${F.run?F.run.patch.title+'. ':''}Data: deadlock-api.com, ${span}.`,M,y+24,f(17,400),K.dim);
+ return c}
+function quickSave(h,s,name){
+ const b=$('qsave');if(!b)return;
+ b.onclick=async()=>{
+  let word='Saved';b.disabled=true;
+  try{
+   const c=await quickPicture(h,s,name),blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));
+   if(!blob)throw Error('no picture');
+   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`${slug(h.name)}-${slug(name)}-build.jpg`;
+   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  }catch(e){console.error(e);word='Could not save'}
+  b.disabled=false;b.textContent=word;setTimeout(()=>{b.textContent='Save JPG'},2000)}}

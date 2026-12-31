@@ -1,4 +1,4 @@
-"""Command line entry point: fetch, build, types, long, brawl, render, or all of them."""
+"""Command line entry point: fetch, build, types, long, lane, brawl, render, or all of them."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ WORK = config.DATA / "work"
 BUILDS = config.DATA / "builds"
 TYPES = config.DATA / "types"  # the gun, vitality and spirit builds, kept apart from BUILDS
 LONG = config.DATA / "long"  # how all of those go on in a long game, kept apart from both
+LANE = config.DATA / "lane.json"  # healing in lane, shown next to all of those
 BRAWL = config.DATA / "brawl" / "lists"  # Street Brawl, another game mode with its own matches
 WORTH = config.DATA / "simulation" / "worth_trying.json"  # from a tool of its own, if it was run
 EARLY = 24  # with fewer hours of matches than this, a build that fails only came too early
@@ -108,6 +109,15 @@ def long_all(client) -> None:
     longgame.run(WORK, assets.load(client), BUILDS, TYPES, LONG)
 
 
+def lane_all(client) -> None:
+    """Count which healing items are bought in lane. Only reads BUILDS."""
+    from . import assets, lane
+
+    if not (BUILDS / "summary.json").exists():
+        raise SystemExit("no builds yet: run `deadlock-solved build` first")
+    lane.run(client, assets.load(client), BUILDS, LANE)
+
+
 def brawl_all(client) -> None:
     """Street Brawl: pull its new matches and rank the items for every hero. Touches no build."""
     from . import assets, brawl, brawl_games, fetch
@@ -129,7 +139,7 @@ def render_all(client) -> None:
     if not (BUILDS / "summary.json").exists():
         raise SystemExit("no builds yet: run `deadlock-solved build` first")
     page = render.render(
-        client, assets.load(client), BUILDS, config.SITE, TYPES, LONG, BRAWL, WORTH
+        client, assets.load(client), BUILDS, config.SITE, TYPES, LONG, BRAWL, WORTH, LANE
     )
     log.info("page written to %s", page)
 
@@ -137,6 +147,7 @@ def render_all(client) -> None:
 EXTRA = {  # steps that the page can do without
     types_all: "the gun, vitality and spirit builds",
     long_all: "how the builds go on in a long game",
+    lane_all: "lane healing",
     brawl_all: "new Street Brawl lists",
 }
 COMMANDS = {
@@ -144,9 +155,10 @@ COMMANDS = {
     "build": (build_all,),
     "types": (types_all,),
     "long": (long_all,),
+    "lane": (lane_all,),
     "brawl": (brawl_all,),
     "render": (render_all,),
-    "all": (fetch_all, build_all, types_all, long_all, brawl_all, render_all),
+    "all": (fetch_all, build_all, types_all, long_all, lane_all, brawl_all, render_all),
 }
 
 
