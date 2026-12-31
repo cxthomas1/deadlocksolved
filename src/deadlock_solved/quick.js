@@ -13,7 +13,9 @@ const qGone=t=>t.sold?`sell at ${t.n}`:`goes into ${t.n}`;
 const qK=x=>`${(x/1000).toFixed(1)}k`,qUntil=r=>{const p=r.buys[r.buys.length-1].p;return`${p.time==null?'':`to ${clock(p.time)}, `}${qK(p.total)} souls${r.end&&p.total>r.end?`. Most games end around ${qK(r.end)}`:''}`};
 const qMaxed=s=>s.abilities.steps.filter(x=>x.level==3).map(x=>x.ability);
 const qPrice=p=>(p.from.length?'+':'')+n0(p.price);  // an upgrade costs what is left to pay
-const qTile=({p,n,to})=>`<li class="${item(p.item).s}${to?' gone':''}"><i>${n}</i>${pic(p.item)}<b>${esc(item(p.item).n)}</b><span>${qPrice(p)}${to&&!to.sold?`, into ${to.n}`:''}</span>${p.imbue?`<span>on ${esc(abil(p.imbue).n)}</span>`:''}${to&&to.sold?`<span class="out">${qGone(to)}</span>`:''}</li>`;
+// Which ability an item is imbued on: its picture and name, on the item itself.
+const qImbue=(a,all=[])=>`<span class="q-im" title="Imbue: ${(all.length?all.filter(x=>x.share>=.1||x.ability==a).map(x=>`${esc(abil(x.ability).n)} ${pc(x.share)}`):[esc(abil(a).n)]).join(', ')}">${abil(a).at?icon('spell',abil(a),abil(a).n):''}${esc(abil(a).n)}</span>`;
+const qTile=s=>({p,n,to})=>`<li class="${item(p.item).s}${to?' gone':''}"><i>${n}</i>${pic(p.item)}<b>${esc(item(p.item).n)}</b><span>${qPrice(p)}${to&&!to.sold?`, into ${to.n}`:''}</span>${p.imbue?qImbue(p.imbue,s.imbues[p.item]):''}${to&&to.sold?`<span class="out">${qGone(to)}</span>`:''}</li>`;
 // Which buy an optional item takes the place of, and what that costs. Without `instead`: nothing.
 const EARLY='Buy it 1st or 2nd';  // healing for the lane is of no use later (the owner's rule)
 const qHeals=(s,i)=>s.healing&&s.healing.options.some(r=>r.item==i),qSouls=x=>(x>0?'+':'−')+n0(Math.abs(x));
@@ -22,7 +24,7 @@ const qCost=(s,i)=>{const r=(s.instead||{})[i];return!r||qHeals(s,i)?'':[r.costs
 const qFor=(s,i)=>{if(qHeals(s,i))return EARLY;const r=(s.instead||{})[i],c=qCost(s,i);return r?`<b>Replaces buy ${r.buy+1}, ${esc(item(s.path[r.buy].item).n)}</b>${c?` (${c})`:''}`:s.instead?'Extra buy':''};
 // In pictures: the item, an arrow, and the buy it replaces with its number.
 const qOpt=(s,i,text)=>{const r=qHeals(s,i)?null:(s.instead||{})[i],o=r&&s.path[r.buy].item,c=qCost(s,i);
- return`<li>${pic(i)}${r?`<i>→</i><span class="q-old">${pic(o)}<u>${r.buy+1}</u></span>`:''}<p><b>${esc(item(i).n)}</b>${r?`<span>for <b>${esc(item(o).n)}</b></span>`:qHeals(s,i)?`<span>${EARLY}</span>`:s.instead?'<span>extra buy</span>':''}${text||c?`<span>${[text,c].filter(Boolean).join(' · ')}</span>`:''}</p></li>`};
+ return`<li>${pic(i)}${r?`<i>→</i><span class="q-old">${pic(o)}<u>${r.buy+1}</u></span>`:''}<p><b>${esc(item(i).n)}</b>${r?`<span>for <b>${esc(item(o).n)}</b></span>`:qHeals(s,i)?`<span>${EARLY}</span>`:s.instead?'<span>extra buy</span>':''}${text||c?`<span>${[text,c].filter(Boolean).join(' · ')}</span>`:''}${s.imbues[i]?qImbue(s.imbues[i][0].ability,s.imbues[i]):''}</p></li>`};
 function qHealing(h,s){
  const x=s.healing;if(!x||!x.own.length&&!x.options.length)return'';
  return`<section><h3>Lane healing</h3><ul>${x.own.map(n=>`<li>${pic(s.path[n].item)}<p><b>${esc(item(s.path[n].item).n)}</b><span>in this build, buy ${n+1}</span></p></li>`).join('')}${x.options.map(r=>qOpt(s,r.item,'')).join('')}</ul></section>`}
@@ -42,7 +44,7 @@ function quick(h,s,name,sure=''){return safely(()=>{
  if(!s.path)return'';
  const used=new Set([...qAll(s).map(p=>p.item),...(s.healing?s.healing.options.map(r=>r.item):[])]),opt=qHealing(h,s)+qEarly(s,used)+qSwaps(s,used)+qFoes(s,used);
  return`<section class="quick" aria-label="The build at a glance"><div class="q-top"><h2>${esc(name)} build</h2>${sure}<span class="dim small">Dashed: not kept</span><button id="qsave" type="button">Save JPG</button></div>
- <div class="q-main"${opt?'':' style="grid-template-columns:minmax(0,1fr)"'}><div><div class="q-rows">${qRows(s).map(r=>`<div class="q-row"><p><b>${QSTAGE[r.k]}</b> ${qUntil(r)}</p><ol class="q-items">${r.buys.map(qTile).join('')}</ol></div>`).join('')}</div>
+ <div class="q-main"${opt?'':' style="grid-template-columns:minmax(0,1fr)"'}><div><div class="q-rows">${qRows(s).map(r=>`<div class="q-row"><p><b>${QSTAGE[r.k]}</b> ${qUntil(r)}</p><ol class="q-items">${r.buys.map(qTile(s)).join('')}</ol></div>`).join('')}</div>
  <div class="q-ab"><p>Finish ${qMaxed(s).map(a=>`<b>${esc(abil(a).n)}</b>`).join(', then ')}.</p>${abGrid(h,s)}</div></div>${opt?`<div class="q-opt">${s.instead?'<p class="q-key">Optional → what it replaces</p>':''}${opt}</div>`:''}</div></section>`})}
 
 // ---- the picture: the build order and the ability order, nothing else ----
@@ -81,7 +83,7 @@ async function quickPicture(h,s,name){
    box(x,top,TW,6,[8,8,0,0],K[it.s]);art(items,it.n,it.at,mid-32,top+14,64);say(n,x+9,top+31,f(22,800));
    const t=wrap(it.n,TW-10,19,2);let ty=top+98;t.out.forEach(l=>{say(l,mid,ty,f(t.px),K.ink,'center');ty+=20});
    say(qPrice(p),mid,top+140,f(17,400),K.dim,'center');
-   let ny=top+159;for(const [note,col] of [p.imbue&&[`on ${abil(p.imbue).n}`,K.ink],to&&[qGone(to),to.sold?K.bad:K.dim]].filter(Boolean)){const q=wrap(note,TW-8,16,1);say(q.out[0],mid,ny,f(q.px),col,'center');ny+=19}});
+   let ny=top+159;for(const [note,col,at] of [p.imbue&&[abil(p.imbue).n,K.spirit,abil(p.imbue).at],to&&[qGone(to),to.sold?K.bad:K.dim]].filter(Boolean)){const q=wrap(note,TW-8-(at?22:0),16,1),half=(at?22:0)/2;say(q.out[0],mid+half,ny,f(q.px),col,'center');if(at)art(spells,note,at,mid-half-g.measureText(q.out[0]).width/2-2,ny-16,20);ny+=19}});
   y+=lines(r)*(TH+GAP)}
  say('Abilities',M,y+30,f(26,800),K.gold);y+=44;
  const last=wrap(`Finish ${qMaxed(s).map(a=>abil(a).n).join(', then ')}.`,W-2*M,20,1);say(last.out[0],M,y+22,f(last.px));y+=38;

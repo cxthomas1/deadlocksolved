@@ -309,6 +309,10 @@ are at the bottom ("About this build"). The sections "Item order in detail" and 
 taken out on 31 December 2026 (the owner's wish): the top of the page shows both. What only they
 warned of is in "About this build".
 
+Imbue targets stand on the item itself, in the order, the optional items and the JPG. There is no list
+of other starts: a build shows its best start only (both the owner's wish, 31 December 2026). The
+other starts are still in `data/builds/` (`openings`), only not on the page.
+
 **Little text, let the pictures talk** (the owner, 31 December 2026). An item, an arrow and an item or
 ability say most of it. Everything to read (why these items, all swaps, answers, notes) is folded shut
 under the build. Do not add sentences outside the folds. How many games a number rests on is in the
