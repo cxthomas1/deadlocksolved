@@ -314,6 +314,9 @@ are at the bottom ("About this build"). The sections "Item order in detail" and 
 taken out on 31 December 2026 (the owner's wish): the top of the page shows both. What only they
 warned of is in "About this build".
 
+There is no "What to sell" section either (the owner's wish, 31 December 2026): the build says it on the
+item, "sell at 18".
+
 Imbue targets stand on the item itself, in the order, the optional items and the JPG. There is no list
 of other starts: a build shows its best start only (both the owner's wish, 31 December 2026). The
 other starts are still in `data/builds/` (`openings`), only not on the page.

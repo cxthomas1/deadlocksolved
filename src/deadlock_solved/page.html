@@ -149,9 +149,6 @@ function abGrid(h,s){const st=s.abilities.steps,cells=[...Array(16).keys()].map(
 // Imbue targets stand on the items of the build. Here: those of items that it does not buy.
 function imbues(s,from=''){const on=new Set(qAll(s).map(p=>String(p.item))),r=Object.entries(s.imbues).filter(([i])=>!on.has(i));
  return r.length?`<p style="margin:12px 0 0"><b>Imbue, if you buy them:</b> ${r.map(([i,x])=>`${it(i)} on ${esc(abil(x[0].ability).n)} (${pc(x[0].share)})`).join(', ')}.${from}</p>`:''}
-function sales(s){
- const a=qAll(s).flatMap((p,n)=>p.sell.map(x=>({...x,by:p,n:n+1})));if(!a.length)return'';
- return`<h2>What to sell</h2><ul class="flow">${a.map(r=>`<li>${pic(r.item)}<i>→</i>${pic(r.by.item)}<p><b>Sell ${esc(item(r.item).n)}</b><span>for buy ${r.n}, ${esc(item(r.by.item).n)}${r.by.time==null?'':`, ${clock(r.by.time)}`}</span></p></li>`).join('')}</ul>`}
 const alsoSold=s=>s.sales.length?fold('Other items players sell',`<table class="stack"><thead><tr><th>Item</th><th>Owners who sell it</th><th>Around</th><th>Usually for</th></tr></thead><tbody>${s.sales.map(r=>`<tr><td>${it(r.item)}</td><td>${pc(r.share)} of ${n0(r.n)}</td><td>${clock(r.time)}</td><td>${r.for.length?list(r.for):'<span class="dim">no clear pattern</span>'}</td></tr>`).join('')}</tbody></table>`):'';
 
 
@@ -232,12 +229,10 @@ const NONE={held:'',note:'',buys:[]},luxury=(h,s,low)=>safely(()=>{
   note:`<div class="note late"><p><b>The long-game buys</b> ${stop<(low==null?.95:.9)*s.typical_end?'start early here, before a typical game ends':'are for games that keep going'}.${got} Players differ a lot this late, so see them as one sensible way to go on, not as a must. ${notes}</p>${others?`<p>Of the ${n0(L.games)} games ${L.others?'counted here':'of this build'} that ${L.level<D.long.top?`got furthest (to ${n0(L.level)} souls or more)`:'reach the last level'}, ${others}</p>`:''}</div>`,buys:P}})||NONE;
 // The first inventory is the one before the long-game buys, where there is any.
 const until=(short,x)=>x.held?'Inventory before the long-game buys':short?'Inventory at this point':'Inventory at the end';
-const sold=s=>{const a=sales(s);return a?`<section class="band">${a}</section>`:''};
 function typed(h,t){
  const s=h.types[t],any=t=='solved',name=any?'':TYPE[t][1],low=name.toLowerCase(),x=luxury(h,s,low),stop=s.path[s.path.length-1].total,short=stop<.9*s.typical_end;
  const parts=mix(s).filter(x=>x.v>0).sort((a,b)=>b.v-a.v),all=x=>x=='hero'?` <span class="dim small">all ${esc(h.name)} games</span>`:'',more=s.situational.filter(x=>any||item(x.item).s==TYPE[t][0]).slice(0,4);
  $('view').innerHTML=head(h,t,s,any?'Solved':name,`From ${n0(s.games)} ${s.games==1?'game':'games'} by ${n0(s.accounts)} ${s.accounts==1?'player':'players'}${s.added?`, and the ${n0(s.added)} closest others`:''}.${short&&!x.buys.length?` Past ${n0(stop)} souls, players go separate ways.`:''}`)+`</section>
- ${sold(s)}
  <section class="band deep folds">${steps(s,any?'any':TYPE[t][0])}${situational(s,1)}${alsoSold(s)}${fold('About this build',`
  <p>The best-supported ${any?'':low+' '}build for ${esc(h.name)}, ${from_(h,s,t,low)}${any?'':' It has no win rate, and <a href="#method">How it works</a> says why.'}</p>
  <p style="margin:20px 0 0"><b>${until(short,x)} (${s.final.length} of 12 slots):</b> ${list(s.final)}</p>${x.held}${imbues(s,all(s.imbues_from))}
@@ -251,7 +246,6 @@ function hero(h,k){
  if(!s.path){$('view').innerHTML=top+`</section><section class="band"><h2>Not enough data</h2><p>Only ${n0(s.games)} games of this build were played in this window. That is too few for a build we would stand behind.</p></section>`;return}
  const fin=s.final,u=s.support,x=luxury(h,s);
  $('view').innerHTML=top+`</section>
- ${sold(s)}
  <section class="band deep folds">${steps(s)}${situational(s,0)}${alsoSold(s)}${fold('About this build',`
  <p>${why(h,k)}${al?` From about ${Math.round(al.from/60)} minutes on it holds mostly the same items as ${esc(h.styles[al.style].name)}.`:''}</p>
  <p style="margin:20px 0 0"><b>${until(stop<.95*s.typical_end,x)} (${fin.length} of 12 slots):</b> ${list(fin)}</p>${x.held}${imbues(s)}
