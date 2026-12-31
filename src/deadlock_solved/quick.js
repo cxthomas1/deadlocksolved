@@ -9,6 +9,8 @@ const qBuys=s=>qAll(s).map((p,i,all)=>{
  const k=all.findIndex((q,j)=>j>i&&(q.from.includes(p.item)||q.sell.some(x=>x.item==p.item))),q=all[k];
  return{p,n:i+1,to:k<0?null:{n:k+1,sold:!q.from.includes(p.item)}}});
 const qRows=s=>{const b=qBuys(s);return stages(s).map((a,k)=>({k,end:k==2?s.typical_end:0,buys:[...a.map(p=>b[s.path.indexOf(p)]),...(k==2?b.slice(s.path.length):[])]})).filter(r=>r.buys.length)};
+// The first buy that comes after most games have ended: a line in front of it says so.
+const qPast=r=>r.end?r.buys.findIndex(b=>b.p.total>r.end):-1,qLine=r=>`<li class="q-end" role="separator" title="Most games end around ${n0(r.end)} souls"><b>Most games end here</b></li>`;
 const qGone=t=>t.sold?`sell at ${t.n}`:`goes into ${t.n}`;
 const qK=x=>`${(x/1000).toFixed(1)}k`,qUntil=r=>{const p=r.buys[r.buys.length-1].p;return`${p.time==null?'':`to ${clock(p.time)}, `}${qK(p.total)} souls${r.end&&p.total>r.end?`. Most games end around ${qK(r.end)}`:''}`};
 const qMaxed=s=>s.abilities.steps.filter(x=>x.level==3).map(x=>x.ability);
@@ -52,9 +54,9 @@ function qFoes(s,used){
 function quick(h,s,name,sure=''){return safely(()=>{
  if(!s.path)return'';
  const used=new Set([...qAll(s).map(p=>p.item),...qHealOpts(s).map(r=>r.item)]),opt=qHealing(h,s)+qEarly(s,used)+qSwaps(s,used)+qFoes(s,used);
- return`<section class="quick" aria-label="The build at a glance"><div class="q-top"><h2>${esc(name)} build</h2>${sure}<span class="dim small">Dashed: not kept</span><button id="qsave" type="button">Save JPG</button></div>
- <div class="q-main"${opt?'':' style="grid-template-columns:minmax(0,1fr)"'}><div><div class="q-rows">${qRows(s).map(r=>`<div class="q-row"><p><b>${QSTAGE[r.k]}</b> ${qUntil(r)}</p><ol class="q-items">${r.buys.map(qTile(s)).join('')}</ol></div>`).join('')}</div>
- <div class="q-ab"><p>Finish ${qMaxed(s).map(a=>`<b>${esc(abil(a).n)}</b>`).join(', then ')}.</p>${abGrid(h,s)}</div></div>${opt?`<div class="q-opt">${s.instead?'<p class="q-key">Optional → what it replaces</p>':''}${opt}</div>`:''}</div></section>`})}
+ return`<section class="quick" aria-label="The build at a glance"><div class="q-top"><h2>${esc(name)} build</h2>${sure}<span class="dim small q-dash">Dashed: not kept</span><nav class="q-jump" aria-label="In this build"><button type="button" data-to="q-ab">Abilities ↓</button>${opt?'<button type="button" data-to="q-opt">Optional ↓</button>':''}</nav><button id="qsave" type="button">Save JPG</button></div>
+ <div class="q-main"${opt?'':' style="grid-template-columns:minmax(0,1fr)"'}><div><div class="q-rows">${qRows(s).map(r=>`<div class="q-row"><p><b>${QSTAGE[r.k]}</b> ${qUntil(r)}</p><ol class="q-items">${r.buys.map((b,i)=>(i==qPast(r)?qLine(r):'')+qTile(s)(b)).join('')}</ol></div>`).join('')}</div>
+ <div class="q-ab" id="q-ab"><p>Finish ${qMaxed(s).map(a=>`<b>${esc(abil(a).n)}</b>`).join(', then ')}. <span class="dim small"><b class="un">●</b> unlock <b class="on">1</b> <b class="on">2</b> <b class="on">5</b> upgrade, and its ability points</span></p>${abGrid(h,s)}</div></div>${opt?`<div class="q-opt" id="q-opt">${s.instead?'<p class="q-key">Optional → what it replaces</p>':''}${opt}</div>`:''}</div></section>`})}
 
 // ---- the picture: the build order and the ability order, nothing else ----
 // The icon sheets are inside the page's styles. Each is read once.
@@ -85,9 +87,10 @@ async function quickPicture(h,s,name){
  let y=M;g.save();g.beginPath();g.roundRect(M,y,80,80,10);g.clip();g.fillStyle=h.color;g.fillRect(M,y,80,80);art(faces,h.name,h.at,M,y,80);g.restore();
  say(h.name,M+98,y+38,f(42,800));say(`${name} build`,M+98,y+70,f(26,400),K.dim);y+=96;
  for(const r of rows){
-  say(QSTAGE[r.k],M,y+30,f(26,800),K.gold);const x0=M+g.measureText(QSTAGE[r.k]).width+14;say(qUntil(r),x0,y+30,f(20,400),K.dim);y+=44;
+  say(QSTAGE[r.k],M,y+30,f(26,800),K.gold);const x0=M+g.measureText(QSTAGE[r.k]).width+14;say(qUntil(r)+(qPast(r)<0?'':' (gold line)'),x0,y+30,f(20,400),K.dim);y+=44;
   r.buys.forEach(({p,n,to},i)=>{
    const x=M+i%COLS*(TW+GAP),top=y+Math.floor(i/COLS)*(TH+GAP),mid=x+TW/2,it=item(p.item);
+   if(i==qPast(r))box(x-GAP/2-2,top,4,TH,2,K.gold);
    box(x,top,TW,TH,8,to?K.bg:K.panel);if(to){g.strokeStyle=K.dim;g.setLineDash([6,5]);g.lineWidth=2;g.beginPath();g.roundRect(x+1,top+1,TW-2,TH-2,8);g.stroke();g.setLineDash([])}
    box(x,top,TW,6,[8,8,0,0],K[it.s]);art(items,it.n,it.at,mid-32,top+14,64);say(n,x+9,top+31,f(22,800));
    const t=wrap(it.n,TW-10,19,2);let ty=top+98;t.out.forEach(l=>{say(l,mid,ty,f(t.px),K.ink,'center');ty+=20});
@@ -106,6 +109,7 @@ async function quickPicture(h,s,name){
  say(`Dashed: does not stay in the final build. Deadlock Solved, ${F.run?F.run.patch.title+'. ':''}Data: deadlock-api.com, ${span}.`,M,y+24,f(17,400),K.dim);
  return c}
 function quickSave(h,s,name){
+ document.querySelectorAll('.q-jump button').forEach(b=>b.onclick=()=>$(b.dataset.to).scrollIntoView());
  const b=$('qsave');if(!b)return;
  b.onclick=async()=>{
   let word='Saved';b.disabled=true;

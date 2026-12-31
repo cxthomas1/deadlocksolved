@@ -323,6 +323,11 @@ ability say most of it. Everything to read (why these items, all swaps, answers,
 under the build. Do not add sentences outside the folds. How many games a number rests on is in the
 title of its picture where it is not next to it.
 
+- **The build and the abilities come first on the screen.** On a phone the top leaves out what is also
+  said further down (dates, the win-rate bars of the player builds), and two buttons jump to the
+  abilities and the optional items. Measure both after changing anything above the build.
+- A gold line in the late game marks where most games end (`qPast`), also in the JPG.
+- `share.jpg` is the picture of link previews. Only the public copy uses it (`make_cloudflare_zip.py`).
 - The ability grid (icons, ● and the point costs, a row per ability) looks like the game. The owner
   likes it: keep it as it is, also in the JPG.
 - The colours (bottle green, candle gold, parchment) and the alley picture (`alley.webp`, the game's

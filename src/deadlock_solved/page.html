@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deadlock Solved</title>
 <meta name="claude:search" content="Item builds for every playable Deadlock hero, worked out from ranked match data. Pick a hero to see each build style, the item order with costs and times, what to sell, imbue targets and ability order, each with sample sizes and confidence. Dark green and gold page with colour-coded item tiles, like a build guide or tier site.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2310201a'/%3E%3Cpath d='M9 6h6a10 10 0 0 1 0 20H9zm4 4v12h2a6 6 0 0 0 0-12z' fill='%23e6ba5c'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=Federo&display=swap">
 <style>
@@ -18,7 +19,7 @@ h1,h2,.brand{font-family:Federo,"Alegreya Sans",system-ui,sans-serif;font-weight
 h1{font-size:clamp(32px,4.6vw,52px)}h2{font-size:clamp(24px,2.6vw,31px);margin-bottom:6px}
 h3{font-size:18px;margin:0 0 4px;line-height:1.25}
 p{margin:0 0 12px;max-width:70ch}a{color:inherit}
-.band{padding:clamp(24px,3.2vw,44px) max(16px,calc((100vw - 1240px)/2))}
+.band{padding:clamp(24px,3.2vw,44px) max(16px,calc((100vw - 1440px)/2))}
 .deep{background:var(--deep)}
 /* the picture, fading in from the left; on a hero page only behind the name */
 .alley,.first{position:relative;isolation:isolate}.alley{padding-block:clamp(30px,5vw,64px)}
@@ -29,7 +30,7 @@ p{margin:0 0 12px;max-width:70ch}a{color:inherit}
 .top nav{display:flex;gap:4px}.top nav a{padding:10px 12px;text-decoration:none;border-radius:6px}
 .top nav a:hover,.top nav a[aria-current]{background:var(--panel)}
 input,select,button{font:inherit;font-size:16px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 12px}
-button{cursor:pointer}:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+button{cursor:pointer}#view:focus{outline:none}:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 #find{width:190px}#find::placeholder{color:var(--dim);opacity:1}
 .tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0 16px}
 /* home */
@@ -83,7 +84,7 @@ details>summary{cursor:pointer;font:clamp(24px,2.6vw,31px)/1.08 Federo,"Alegreya
 .scroll{overflow-x:auto}.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:18px 30px;margin:18px 0 0}
 .facts b{display:block;font:34px/1.1 Federo,serif}.empty{padding:26px 0}
 @media(max-width:360px){.pick{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.alley::before,.first::before{opacity:.3}.pick{gap:6px}.pick a{padding:7px 7px 8px}.pick b{font-size:17px}.v{white-space:normal}.top{position:static}html{scroll-padding-top:0}#find{width:100%;order:3}.gap{grid-template-columns:minmax(0,1fr)}.path{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:700px){.alley::before,.first::before{opacity:.3}.pick{gap:6px}.pick a{padding:7px 7px 8px}.pick b{font-size:17px}.v{white-space:normal}.top{position:static}html{scroll-padding-top:0}.brand{margin:0}#find{width:0;flex:1 1 130px}.top nav{order:3;width:100%;margin:0 -8px}.top nav a{padding:6px 8px}.gap{grid-template-columns:minmax(0,1fr)}.path{grid-template-columns:repeat(2,minmax(0,1fr))}
 .ap{grid-template-columns:repeat(16,minmax(0,1fr))}.ap b{grid-column:1/-1;margin-top:6px}.ap .corner{display:none}
 .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0 3px 8.4em}.stack td::before{content:attr(data-l);float:left;width:8em;margin-left:-8.4em;color:var(--dim)}.stack td:empty{display:none}.stack .num{text-align:left;white-space:normal}.stack td:first-child{padding-left:0;font-size:18px}.stack td:first-child::before{display:none}}
 /*QUICK_CSS*/
@@ -100,7 +101,7 @@ details>summary{cursor:pointer;font:clamp(24px,2.6vw,31px)/1.08 Federo,"Alegreya
 <input id="find" list="names" placeholder="Go to a hero" aria-label="Go to a hero" autocomplete="off"><datalist id="names"></datalist><span id="miss" role="status" class="small"></span>
 <nav><a href="#heroes">Heroes</a><a href="#method">How it works</a></nav>
 </header>
-<main id="view"><p class="band">Loading builds…</p></main>
+<main id="view" tabindex="-1"><p class="band">Loading builds…</p></main>
 <footer class="band deep dim small" id="foot"></footer>
 <script id="data" type="application/json">/*DATA*/</script>
 <script>
@@ -129,9 +130,9 @@ const H=D.heroes,by=Object.fromEntries(H.map(h=>[slug(h.name),h]));
 const thin=h=>h.emissary?` <span class="tag warn" style="font-family:'Alegreya Sans',sans-serif;line-height:1.5">${n0(h.games-h.oracle_games)} games from Emissary</span>`:'';
 
 let sort='name';
-function home(){
+function home(lost){
  const g=H.filter(h=>h.recommended).map(h=>({h,b:h.styles[h.recommended],p:h.styles[0]})).sort((a,b)=>b.b.over_popular.effect.mean-a.b.over_popular.effect.mean);
- $('view').innerHTML=`<section class="band deep alley"><h1>Builds for all ${H.length} heroes</h1>
+ $('view').innerHTML=`<section class="band deep alley">${lost?'<p class="note" role="status" style="margin:0 0 18px">This link leads nowhere. Pick a hero below.</p>':''}<h1>Builds for all ${H.length} heroes</h1>
  <p style="margin:14px 0 0">Item builds for ${H.length} Deadlock heroes from ${n0(F.matches)} ranked matches at Oracle 1 and above, ${span}, all since the last balance patch.</p></section>
  <section class="band"><h2>Pick a hero</h2>${D.types?'<p>These are the builds that players really use. Every hero page also has a gun, a vitality and a spirit build to try.</p>':''}<div class="tools"><label for="sort">Sort by</label><select id="sort"><option value="name">Name</option><option value="games">Most played</option><option value="styles">Number of builds</option></select></div><div class="heroes" id="grid"></div></section>
  ${g.length?`<section class="band deep" style="border-bottom:1px solid var(--line)"><h2>On ${g.length} ${g.length>1?'heroes':'hero'}, a less common build beats the most played one</h2><p>The differences hold after accounting for rank, drafts and who plays the build.</p><div class="gaps">${g.map(({h,b,p})=>`<a class="gap" href="#${slug(h.name)}"><b>${esc(h.name)}</b><span><b>${esc(b.name)}</b> <span class="dim">played by ${pc(b.share)}, more often: ${esc(p.name)} (${pc(p.share)})</span></span>${ci(b.over_popular.effect,6,'wide')}</a>`).join('')}</div><p class="dim small" style="margin-top:10px">Points of win rate over the most played build, with the 95% range. The line on the left is zero.</p></section>`:''}`;
@@ -192,8 +193,8 @@ function picks(h,k){
  return`<nav class="pick" aria-label="Solved builds">${card(k===(filled(h)?'solved':h.recommended),'#'+slug(h.name),'','Solved','best supported')}${Object.keys(TYPE).filter(t=>h.types[t]).map(t=>{const x=h.types[t],tab=x.style!=null,s=tab?h.styles[x.style]:x;return card(k===(tab?x.style:t),tab?link(h,x.style):`#${slug(h.name)}-${t}`,TYPE[t][0],TYPE[t][1],tab&&x.style==h.recommended?'same as Solved':`${pc(mix(s).find(m=>m.t==t).v)} ${t} items`)}).join('')}</nav>`}
 function head(h,k,s,name,text){
  const order=h.styles.map((x,i)=>i).sort((a,b)=>(b==h.recommended)-(a==h.recommended)||a-b);
- const cards=h.styles.length>1?`<p class="dim small" style="margin-bottom:6px">How players build ${esc(h.name)}. The bar is points of win rate against the most played build.</p><nav class="styles" aria-label="Builds">${order.map(i=>{const x=h.styles[i],e=eff(x);return`<a class="style" href="${link(h,i)}" ${i==k?'aria-current="page"':''}><h3>${esc(x.name)} ${i==h.recommended&&start(h)?'<span class="tag">start here</span>':''}${i?'':'<span class="tag off">most played</span>'}</h3><p class="dim small">${names(x.signature).replaceAll(' and ',', ')}</p><p class="small">${pc(x.share)} of games (${n0(x.games)})${e&&e.verdict!='not enough data'?e.verdict=='checks disagree'?' · ⇄ checks disagree':` ${ci(e)}`:''}</p></a>`}).join('')}</nav>`:'';
- const top=`<section class="band deep first"><div class="head slim">${face(h)}<div><h1>${esc(h.name)}${thin(h)}</h1><p class="dim" style="margin:6px 0 0">${n0(h.games)} games by ${n0(h.accounts)} players, ${day(h.first)} to ${day(h.last)}</p></div></div>${picks(h,k)}${cards}${text?`<p class="q-why">${text}</p>`:''}${quick(h,s,name,typeof k=='number'&&s.path?badge(s):'')}`;
+ const cards=h.styles.length>1?`<p class="dim small q-how">How players build ${esc(h.name)}. The bar is points of win rate against the most played build.</p><nav class="styles" aria-label="Builds">${order.map(i=>{const x=h.styles[i],e=eff(x);return`<a class="style" href="${link(h,i)}" ${i==k?'aria-current="page"':''}><h3>${esc(x.name)} ${i==h.recommended&&start(h)?'<span class="tag">start here</span>':''}${i?'':'<span class="tag off">most played</span>'}</h3><p class="dim small">${names(x.signature).replaceAll(' and ',', ')}</p><p class="small q-share"><span title="${n0(x.games)} games">${pc(x.share)} of games</span>${e&&e.verdict!='not enough data'?e.verdict=='checks disagree'?'<span>⇄ checks disagree</span>':ci(e):''}</p></a>`}).join('')}</nav>`:'';
+ const top=`<section class="band deep first"><div class="head slim">${face(h)}<div><h1>${esc(h.name)}${thin(h)}</h1><p class="dim" style="margin:6px 0 0">${n0(h.games)} games by ${n0(h.accounts)} players<span class="days">, ${day(h.first)} to ${day(h.last)}</span></p></div></div>${picks(h,k)}${cards}${text?`<p class="q-why">${text}</p>`:''}${quick(h,s,name,typeof k=='number'&&s.path?badge(s):'')}`;
  return top}
 // `x`: how the order goes on in a long game. That is the end of the late game, not a stage of its own.
 const SLOTS='<p class="dim small">You start with 9 slots. Three more open as your team destroys enemy Walkers, and the order only uses a slot once most similar players have it. Your four active-item keys are never exceeded.</p>';
@@ -304,13 +305,14 @@ function method(){
 /*BRAWL_JS*/
 /*WORTH_JS*/
 function route(){
- const r=decodeURIComponent(location.hash.slice(1))||'heroes',m=r.match(/^(.*?)(?:-(\d|gun|vitality|spirit|solved))?$/),h=by[r]||by[m[1]],kind=by[r]&&filled(h)?'solved':m[2],t=h&&h.types&&(!by[r]||filled(h))&&h.types[kind];
- document.querySelectorAll('.top nav a').forEach(a=>a.toggleAttribute('aria-current',a.hash=='#'+r));
+ let r;try{r=decodeURIComponent(location.hash.slice(1)).toLowerCase()||'heroes'}catch{r='?'}  // a broken link
+ const m=r.match(/^(.*?)(?:-(\d|gun|vitality|spirit|solved))?$/),h=by[r]||by[m[1]],kind=by[r]&&filled(h)?'solved':m[2],t=h&&h.types&&(!by[r]||filled(h))&&h.types[kind];
+ document.querySelectorAll('.top nav a').forEach(a=>a.hash=='#'+r?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
  if(D.brawl&&brawl(r)){}
  else if(D.worth&&worth(r)){}
  else if(t&&t.style==null){document.title=`${h.name} ${kind} build, Deadlock Solved`;typed(h,kind)}
- else if(h){const k=t?t.style:by[r]||!+m[2]?h.recommended:Math.min(h.styles.length,+m[2])-1;document.title=h.name+' builds, Deadlock Solved';hero(h,k)}
- else{document.title='Deadlock Solved';r=='method'?method():home()}
+ else if(h){const k=t?t.style:by[r]||!h.styles[m[2]-1]?h.recommended:m[2]-1;document.title=h.name+' builds, Deadlock Solved';hero(h,k)}
+ else{document.title='Deadlock Solved';r=='method'?method():home(r!='heroes')}
  if(D.brawl)brawlLink(h);
  if(D.worth)worthLink(h);
  document.querySelectorAll('.stack').forEach(t=>{const l=[...t.rows[0].cells].map(c=>c.textContent);for(const b of t.tBodies)for(const w of b.rows)[...w.cells].forEach((c,i)=>c.dataset.l=l[i])});
@@ -318,7 +320,7 @@ function route(){
 $('names').innerHTML=H.map(h=>`<option value="${esc(h.name)}">`).join('');
 $('find').onchange=e=>{const words=t=>slug(t).split('-').filter(w=>w&&w!='and'&&w!='the'),q=words(e.target.value);if(!q.length)return;
  const hit=Object.keys(by).filter(k=>q.every(w=>words(k).some(x=>x.startsWith(w)))),h=by[slug(e.target.value)]?slug(e.target.value):hit[0];
- $('miss').textContent=h?'':`No hero called “${e.target.value}”`;if(h){location.hash=/brawl$/.test(location.hash)&&D.brawl&&D.brawl.heroes[by[h].id]?h+'-brawl':h;e.target.value='';e.target.blur()}};
+ $('miss').textContent=h?'':`No hero called “${e.target.value}”`;if(h){location.hash=/brawl$/.test(location.hash)&&D.brawl&&D.brawl.heroes[by[h].id]?h+'-brawl':h;e.target.value='';$('view').focus({preventScroll:true})}};
 $('find').oninput=()=>{$('miss').textContent=''};
 $('find').onkeydown=e=>{if(e.key=='Enter')e.target.onchange(e)};
 $('foot').innerHTML=`<p>Data: deadlock-api.com, ranked normal-mode matches with an average rank of Oracle 1 or higher, ${span}. Built ${day(D.built_at)}. Not affiliated with Valve.</p>${F.run&&F.run.event_windows_skipped?`<p>Matches after ${day(F.last_match)} are left out because the Broker event hands out free items in ranked, which changes what people buy.</p>`:''}`;
