@@ -9,6 +9,7 @@ different runs, or made from too little or broken data.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -33,7 +34,8 @@ def problems(text: str, new: dict, live: dict, heroes: set[int], now: float, nee
     need(SIZE[0] < size < SIZE[1], f"the page has {size / 1e6:.1f} MB")
     for name in ICONS:
         need(f".i-{name}{{background-image:url(data:" in text, f"no {name} pictures")
-    need("/*DATA*/" not in text and "/*ICONS*/" not in text, "a part was not filled in")
+    left = re.findall(r"/\*(?:ALLEY|DATA|ICONS|(?:QUICK|BRAWL|WORTH)_(?:CSS|JS))\*/", text)
+    need(not left, f"parts not filled in: {left}")
 
     shown = {h["id"]: h for h in new["heroes"]}
     need(set(shown) == heroes, f"heroes missing or too many: {sorted(set(shown) ^ heroes)}")
@@ -96,22 +98,27 @@ def problems(text: str, new: dict, live: dict, heroes: set[int], now: float, nee
         api = (checks.get("api_wpa") or {}).get("correlation")
         if api is None:
             look.append("could not compare with the API's own numbers")
-        else:
-            need(api > 0.6, f"agreement with the API's own numbers is only {api}")
+        elif api < 0.6:
+            # Never a reason to stop. In the last days of 2026 the API began to pull every hero's
+            # number to that of all heroes, and good builds fell from 0.80 to 0.43 overnight.
+            look.append(f"agreement with the API's own numbers is {api}")
     if not new.get("worth"):
         look.append("the page goes without Worth trying")
     return bad, look
 
 
-def changes(new: dict, live: dict) -> tuple[int, int]:
-    """How many recommended orders differ from the live page, out of how many."""
+def changes(new: dict, live: dict) -> tuple[int, int, float]:
+    """How many recommended orders differ from the live page, out of how many, and which share of
+    their items is the same. A different order of the same items counts as a change."""
 
     def order(h):
         path = h["styles"][h["recommended"]].get("path", []) if h["styles"] else []
         return [p["item"] for p in path]
 
     before = {h["id"]: order(h) for h in live["heroes"]}
-    return sum(order(h) != before.get(h["id"]) for h in new["heroes"]), len(new["heroes"])
+    pairs = [(order(h), before.get(h["id"], [])) for h in new["heroes"]]
+    same = [len(set(a) & set(b)) / max(1, len(set(a) | set(b))) for a, b in pairs]
+    return sum(a != b for a, b in pairs), len(pairs), sum(same) / max(1, len(same))
 
 
 def main() -> None:
@@ -122,12 +129,12 @@ def main() -> None:
     heroes = set(assets.load(config.make_client()).heroes)
     lane = (Path(assets.__file__).parent / "lane.py").exists()
     bad, look = problems(text, new, live, heroes, time.time(), lane)
-    facts, (moved, total) = new["facts"], changes(new, live)
+    facts, (moved, total, same) = new["facts"], changes(new, live)
     lines = [
         f"## {'This page may NOT go live' if bad else 'This page passed all checks'}",
         f"- Patch: {facts['run']['patch']['title']}",
         f"- Matches: {facts['matches']:,} (live page: {live['facts']['matches']:,})",
-        f"- Heroes: {total}, recommended orders that changed: {moved}",
+        f"- Heroes: {total}, recommended orders that changed: {moved} (same items: {same:.0%})",
         *(f"- **Stopped:** {b}" for b in bad),
         *(f"- Worth a look: {x}" for x in look),
     ]

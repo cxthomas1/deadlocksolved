@@ -94,6 +94,25 @@ def test_missing_pictures_and_a_tiny_page_are_stopped():
     assert judge(new, heroes={1, 2, 3, 4})[0]
 
 
+def test_the_api_changing_its_numbers_does_not_stop_us():
+    new = made(NOW - 100)
+    new["checks"]["api_wpa"]["correlation"] = 0.44
+    bad, look = judge(new)
+    assert not bad and len(look) == 1
+
+
+def test_parts_that_were_not_filled_in():
+    new = made(NOW - 100)
+    assert judge(new, text=text_of(new) + "/*ALLEY*/")[0]
+
+
+def test_how_much_changed():
+    a, b = made(NOW), made(NOW)
+    assert check_page.changes(a, b) == (0, 3, 1.0)
+    b["heroes"][0]["styles"][0]["path"] = [{"item": 6}]
+    assert check_page.changes(a, b) == (1, 3, pytest.approx(2 / 3))
+
+
 def test_fewer_matches_are_normal_after_a_patch():
     assert not judge(made(NOW - 100, 300, patch=NOW - 2 * DAY))[0]
 
