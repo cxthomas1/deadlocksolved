@@ -1,9 +1,9 @@
 /* Street Brawl: everything that only this part of the page uses. Its markup is in brawl.js. */
 .mode{display:inline-flex;margin:10px 0 0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.mode a{padding:8px 14px;text-decoration:none;min-height:42px}.mode a:hover{background:var(--panel)}.mode a[aria-current]{background:var(--ink);color:#10262b;font-weight:700}
+.mode a{padding:8px 14px;text-decoration:none;min-height:42px}.mode a:hover{background:var(--panel)}.mode a[aria-current]{background:var(--ink);color:#1b1714;font-weight:700}
 .sb-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;max-width:620px;margin:0 0 14px}
 .sb-tabs button{padding:6px 4px;line-height:1.15;border:2px solid transparent}.sb-tabs button:hover{border-color:var(--ink)}
-.sb-tabs button[aria-pressed=true]{background:var(--ink);color:#10262b;font-weight:700}
+.sb-tabs button[aria-pressed=true]{background:var(--ink);color:#1b1714;font-weight:700}
 .sb-tabs small{display:block;font-size:13px;font-weight:500;opacity:.8}
 .sb-find::placeholder{color:var(--dim);opacity:1}.sb-find{width:100%;max-width:620px;margin:0 0 10px;display:block}
 .sb-list{columns:3 330px;column-gap:28px;margin:12px 0 0;padding:0;list-style:none}

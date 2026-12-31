@@ -420,11 +420,11 @@ def test_a_late_part_of_any_shape_cannot_hurt_the_builds(project, caplog):
 
 
 def test_all_runs_every_step_in_order_and_can_do_without_the_extra_ones(monkeypatch, tmp_path):
-    order = (cli.fetch_all, cli.build_all, cli.types_all, cli.long_all, cli.brawl_all)
-    assert cli.COMMANDS["all"] == (*order, cli.render_all)
-    assert set(cli.EXTRA) == {cli.types_all, cli.long_all, cli.brawl_all}
+    order = (cli.fetch_all, cli.build_all, cli.types_all, cli.long_all, cli.lane_all)
+    assert cli.COMMANDS["all"] == (*order, cli.brawl_all, cli.render_all)
+    assert set(cli.EXTRA) == {cli.types_all, cli.long_all, cli.lane_all, cli.brawl_all}
     # It writes to a folder of its own.
-    assert len({cli.WORK, cli.BUILDS, cli.TYPES, cli.LONG, cli.BRAWL}) == 5
+    assert len({cli.WORK, cli.BUILDS, cli.TYPES, cli.LONG, cli.LANE, cli.BRAWL}) == 6
     for name in ("WORK", "BUILDS"):
         monkeypatch.setattr(cli, name, tmp_path)
     for name in ("summary.json", "effects.pkl"):
@@ -445,6 +445,7 @@ def test_all_runs_every_step_in_order_and_can_do_without_the_extra_ones(monkeypa
         cli.LONG,
         cli.BRAWL,
         cli.WORTH,
+        cli.LANE,
     )
 
 

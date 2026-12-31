@@ -7,12 +7,13 @@ import logging
 import math
 from pathlib import Path
 
-from . import icons
+from . import icons, lane
 from . import worth as worth_file
 from .assets import Assets
 
 log = logging.getLogger(__name__)
 TEMPLATE = Path(__file__).with_name("page.html")
+QUICK_LOOK = [Path(__file__).with_name(f"quick.{kind}") for kind in ("css", "js")]
 BRAWL_LOOK = [Path(__file__).with_name(f"brawl.{kind}") for kind in ("css", "js")]
 WORTH_LOOK = [Path(__file__).with_name(f"worth.{kind}") for kind in ("css", "js")]
 
@@ -113,6 +114,7 @@ def page_data(
     long: Path | None = None,
     brawl: Path | None = None,
     worth: Path | None = None,
+    healing: Path | None = None,
 ) -> dict:
     summary = json.loads((builds / "summary.json").read_text())
     type_facts, by_type = load_extra(types, summary["built_at"])
@@ -126,7 +128,7 @@ def page_data(
         for style in hero["styles"]:
             _with_imbues(style, assets.catalog)
             style.pop("curve", None)
-        hero["color"] = (raw.get("colors") or {}).get("style_hex", "#31565e")
+        hero["color"] = (raw.get("colors") or {}).get("style_hex", "#51453a")
         hero["abilities"] = list(assets.signature[hid])
         if by_type.get(hid):
             hero["types"] = by_type[hid]
@@ -140,6 +142,7 @@ def page_data(
     extra = {"types": type_facts, "long": long_facts, "brawl": load_brawl(brawl, assets)}
     ideas = worth_file.load(worth, summary["built_at"], heroes, assets.catalog.items, assets.heroes)
     extra["worth"] = ideas  # from a tool of its own; empty without its file
+    lane.add(healing, summary["built_at"], heroes, assets.catalog)
     items = assets.catalog.items.items()
     abilities = {a for sig in assets.signature.values() for a in sig}
     return {
@@ -197,13 +200,16 @@ def render(
     long: Path | None = None,
     brawl: Path | None = None,
     worth: Path | None = None,
+    healing: Path | None = None,
 ) -> Path:
-    data = page_data(assets, builds, types, long, brawl, worth)
+    data = page_data(assets, builds, types, long, brawl, worth, healing)
     css = _icons(client, assets, data)
     # "</" inside a script element could end it early.
     text = json.dumps(_rounded(data), separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
     # Windows would read and write another character set and other line ends if not told.
     page = TEMPLATE.read_text(encoding="utf-8")
+    look = [f.read_text(encoding="utf-8") for f in QUICK_LOOK]
+    page = page.replace("/*QUICK_CSS*/", look[0]).replace("/*QUICK_JS*/", look[1])
     look = [f.read_text(encoding="utf-8") if "brawl" in data else "" for f in BRAWL_LOOK]
     page = page.replace("/*BRAWL_CSS*/", look[0]).replace("/*BRAWL_JS*/", look[1])
     look = [f.read_text(encoding="utf-8") if "worth" in data else "" for f in WORTH_LOOK]
