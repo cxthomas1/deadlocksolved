@@ -1,0 +1,10 @@
+# The exact versions the builds were made with, so an update cannot change under us.
+certifi==2026.11.20
+charset-normalizer==3.5.3
+idna==3.22
+numpy==2.5.5
+pillow==13.0.0
+pyarrow==27.0.0
+requests==2.34.2
+setuptools>=75
+urllib3==2.8.1

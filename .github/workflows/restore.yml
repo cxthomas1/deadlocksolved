@@ -1,0 +1,43 @@
+# Puts an earlier page back. Only ever started by hand.
+name: Restore
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Which backup, for example page-2027-01-07-1012 (see Releases)
+        type: string
+        required: true
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Get the backup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir -p out/page
+          gh release download "$TAG" --pattern index.html.gz --dir out
+          gunzip -c out/index.html.gz > out/page/index.html
+      - name: Publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash automation/publish.sh out/page

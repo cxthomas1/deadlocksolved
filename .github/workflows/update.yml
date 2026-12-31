@@ -1,0 +1,204 @@
+# Makes a new page every week, or a day after a balance patch, with nobody's computer running.
+# How it works, how to switch it on and off, and what to do if it fails: automation/README.md
+name: Update
+
+on:
+  schedule:
+    - cron: "23 9 * * *" # every day; automation/due.py says whether a new page is due
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Make a new page even if none is due
+        type: boolean
+        default: true
+      trial:
+        description: Only try it, never publish
+        type: boolean
+        default: true
+      patch_start:
+        description: When the balance began (unix seconds), only if a patch post is misread
+        type: string
+        default: ""
+  push: # trial runs of this branch, which can never publish
+    branches: [automation/weekly-update]
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    outputs:
+      run: ${{ steps.due.outputs.run }}
+    env:
+      DEADLOCK_API_KEY: ${{ secrets.DEADLOCK_API_KEY }} # optional
+      DEADLOCK_SOLVED_PATCH_START: ${{ inputs.patch_start }}
+    defaults:
+      run:
+        shell: bash # stops at the first mistake, also inside a pipe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install
+        run: |
+          pip install -r automation/requirements.txt
+          pip install --no-deps -e .
+
+      - name: Is a new page due?
+        id: due
+        env:
+          FORCE: ${{ github.event_name == 'push' || inputs.force }}
+        run: |
+          curl -fsS --retry 5 --retry-all-errors -o live.html https://deadlocksolved.pages.dev/
+          python automation/due.py live.html
+
+      # Matches of earlier days. Without them everything is downloaded again, which only takes longer.
+      - name: Get saved matches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            data/matches
+            data/cache
+          key: matches-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: matches-
+      - name: Download new matches
+        run: |
+          for try in 1 2 3; do
+            deadlock-solved fetch && break
+            [ "$try" = 3 ] && exit 1
+            sleep 300
+          done
+          # Matches from before the patch are of no use any more.
+          for f in data/matches/*/*.parquet data/matches/*/*.skipped; do
+            [ -e "$f" ] || continue
+            at=$(basename "$f"); [ "${at%.*}" -ge "${{ steps.due.outputs.since }}" ] || rm "$f"
+          done
+          du -sh data/matches
+      - name: Save matches
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            data/matches
+            data/cache
+          key: matches-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Make all builds
+        if: steps.due.outputs.run == 'true'
+        run: |
+          free -h; nproc
+          ( low=99999999; while sleep 2; do
+              now=$(awk '/MemAvailable/ {print $2}' /proc/meminfo)
+              [ "$now" -lt "$low" ] && low=$now && echo "$low" > "$RUNNER_TEMP/low"
+            done ) & watch=$!
+          code=0; time deadlock-solved all || code=$?
+          kill "$watch"
+          echo "- Least free memory: $(( $(cat "$RUNNER_TEMP/low") / 1024 )) MB" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - name: Worth trying
+        id: worth
+        if: steps.due.outputs.run == 'true'
+        continue-on-error: true # the page is whole without it
+        timeout-minutes: 120
+        run: time bash automation/worth_trying.sh
+      - name: Put the page together
+        if: steps.due.outputs.run == 'true'
+        run: |
+          deadlock-solved render
+          python automation/public_copy.py site/index.html out/page
+      - name: May it go live?
+        if: steps.due.outputs.run == 'true'
+        run: python automation/check_page.py out/page/index.html live.html
+      - name: Open every page in a browser
+        if: steps.due.outputs.run == 'true'
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.66.1
+          npx playwright install --with-deps chromium
+          node automation/open_pages.cjs "file://$PWD/out/page/index.html"
+
+      - name: Pack the numbers behind the page
+        if: always() && steps.due.outputs.run == 'true'
+        run: |
+          mkdir -p out
+          files=(); for f in run.json builds types long lane.json brawl/lists simulation/worth_trying.json; do
+            [ -e "data/$f" ] && files+=("$f")
+          done
+          tar -C data -czf out/builds.tar.gz "${files[@]}"
+      - name: Keep the result
+        if: always() && steps.due.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page
+          path: out
+          retention-days: 14
+
+  # Runs only on main, only if the build job passed, and only if the repository variable PUBLISH is "yes".
+  publish:
+    needs: build
+    if: >-
+      needs.build.outputs.run == 'true' && vars.PUBLISH == 'yes' &&
+      github.ref == 'refs/heads/main' && github.event_name != 'push' && !inputs.trial
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # for the backup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: page
+          path: out
+      - name: Back up
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="page-$(date -u +%Y-%m-%d-%H%M)"
+          gzip -9 -c out/page/index.html > out/index.html.gz
+          gh release create "$tag" out/index.html.gz out/builds.tar.gz --target "$GITHUB_SHA" \
+            --title "$tag" --notes "The page and the numbers behind it. To bring it back, run Restore with $tag."
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash automation/publish.sh out/page
+      - name: Write it down # also keeps GitHub from pausing the schedule after 60 quiet days
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch origin status:status; then git switch -f status; else git switch --orphan status; fi
+          echo "$(date -u +%FT%TZ) $TAG" >> updates.txt
+          git add updates.txt
+          git commit -m "Page updated: $TAG"
+          git push origin status
+
+  alert:
+    needs: [build, publish]
+    if: failure() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, or add to the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title="The automatic update failed"
+          text="Look at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. What to do is in automation/README.md."
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then gh issue comment "$open" --body "$text"; else gh issue create --title "$title" --body "$text"; fi
