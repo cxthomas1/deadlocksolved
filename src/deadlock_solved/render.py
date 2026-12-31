@@ -118,6 +118,7 @@ def page_data(
     worth: Path | None = None,
     healing: Path | None = None,
     timing: Path | None = None,
+    instead: Path | None = None,
 ) -> dict:
     summary = json.loads((builds / "summary.json").read_text())
     type_facts, by_type = load_extra(types, summary["built_at"])
@@ -141,7 +142,8 @@ def page_data(
         heroes.append(hero)
     if long_facts and (n := sum(_with_longer(h, by_long.get(h["id"])) for h in heroes)):
         log.warning("%d builds without their long part, run `deadlock-solved long`", n)
-    from . import timing as late_buys  # it reads this module
+    from . import instead as swaps  # these two read this module
+    from . import timing as late_buys
 
     late_buys.add(timing, summary["built_at"], heroes)
     heroes.sort(key=lambda h: h["name"])
@@ -149,6 +151,7 @@ def page_data(
     ideas = worth_file.load(worth, summary["built_at"], heroes, assets.catalog.items, assets.heroes)
     extra["worth"] = ideas  # from a tool of its own; empty without its file
     lane.add(healing, summary["built_at"], heroes, assets.catalog)
+    swaps.add(instead, summary["built_at"], heroes)  # last: it looks at what is optional
     items = assets.catalog.items.items()
     abilities = {a for sig in assets.signature.values() for a in sig}
     return {
@@ -208,8 +211,9 @@ def render(
     worth: Path | None = None,
     healing: Path | None = None,
     timing: Path | None = None,
+    instead: Path | None = None,
 ) -> Path:
-    data = page_data(assets, builds, types, long, brawl, worth, healing, timing)
+    data = page_data(assets, builds, types, long, brawl, worth, healing, timing, instead)
     css = _icons(client, assets, data)
     # "</" inside a script element could end it early.
     text = json.dumps(_rounded(data), separators=(",", ":"), allow_nan=False).replace("</", "<\\/")

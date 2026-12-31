@@ -44,12 +44,13 @@ These live in `config.py`; `fetch.py` re-checks mode and rank on every match it 
 
 ```powershell
 py -3.13 -m venv .venv; .venv\Scripts\pip install -e '.[dev]'   # once
-.venv\Scripts\deadlock-solved all      # fetch + build + types + long + timing + lane + brawl + render -> site/index.html
+.venv\Scripts\deadlock-solved all      # fetch + build + types + long + timing + lane + instead + brawl + render -> site/index.html
 .venv\Scripts\deadlock-solved fetch    # only pull new matches (resumes where it stopped)
 .venv\Scripts\deadlock-solved build    # only recompute builds from downloaded matches
 .venv\Scripts\deadlock-solved types    # only recompute the gun, vitality and spirit builds (2 minutes)
 .venv\Scripts\deadlock-solved long     # only recompute how the builds go on in a long game (1 minute)
 .venv\Scripts\deadlock-solved timing   # only look again for long-game buys that come too late (10 seconds)
+.venv\Scripts\deadlock-solved instead  # only find again which buy an optional item replaces (seconds)
 .venv\Scripts\deadlock-solved lane     # only recount the healing items bought in lane (seconds)
 .venv\Scripts\deadlock-solved brawl    # pull new Street Brawl matches and rank the items (3 minutes)
 .venv\Scripts\deadlock-solved render   # only rebuild the page from what is in data/
@@ -89,6 +90,7 @@ if they run in parallel, keep each file together (`-n 8 --dist loadfile`, needs 
 | `bytype.py` | a gun, a vitality and a spirit build per hero -> `data/types/*.json` |
 | `longgame.py` | how every build goes on up to the last level -> `data/long/*.json` |
 | `timing.py` | which long-game buys come later than anybody makes them -> `data/timing.json` |
+| `instead.py` | which buy of an order each optional item replaces -> `data/instead.json` |
 | `lane.py` | which healing items are bought in lane -> `data/lane.json` |
 | `quick.js`, `quick.css` | the top of a hero page (the whole build at a glance) and the JPG |
 | `brawl_games.py` | Street Brawl matches: half-hour windows -> `data/brawl/matches/`, and reading them |
@@ -217,6 +219,19 @@ games own, but many bought that early: Rem's Trophy Collector came at 36,800 sou
 - Tried and dropped: "under 5% of its owners bought it this late". It made no difference on unseen
   games, since it mostly finds items that few games are long enough for.
 - If it fails, `all` goes on and does not end with an error (`QUIET` in `cli.py`).
+
+### What an optional item replaces (`instead.py`)
+
+The owner's wish of 31 December 2026: an optional item must name the buy it takes the place of.
+
+- **It never changes a build.** It writes one file; no other stage imports it (`test_instead.py`).
+- Players of the build are compared once they have spent the same: which buy do those with the item
+  lack more often than those without? It must be bought at about the same time, and `economy.walk`
+  must allow the order with the swap. Of the buys they clearly skip, one of the same price wins.
+- Tried on the last 20% of games: 96% of the swaps found in the first 80% still held.
+- Where players clearly skip nothing the page says "an extra buy". Going by price alone was tried
+  and dropped: only 29% of those held.
+- It says what players leave out, not that the swap wins more. Each swap is checked on its own.
 
 ### Street Brawl (`brawl_games.py`, `brawl.py`)
 

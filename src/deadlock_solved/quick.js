@@ -14,26 +14,30 @@ const qK=x=>`${(x/1000).toFixed(1)}k`,qUntil=r=>{const p=r.buys[r.buys.length-1]
 const qMaxed=s=>s.abilities.steps.filter(x=>x.level==3).map(x=>x.ability);
 const qPrice=p=>(p.from.length?'+':'')+n0(p.price);  // an upgrade costs what is left to pay
 const qTile=({p,n,to})=>`<li class="${item(p.item).s}${to?' gone':''}"><i>${n}</i>${pic(p.item)}<b>${esc(item(p.item).n)}</b><span>${qPrice(p)}${to&&!to.sold?`, into ${to.n}`:''}</span>${p.imbue?`<span>on ${esc(abil(p.imbue).n)}</span>`:''}${to&&to.sold?`<span class="out">${qGone(to)}</span>`:''}</li>`;
+// Which buy an optional item takes the place of, and what that costs. Without `instead`: nothing.
+const qFor=(s,i)=>{const r=(s.instead||{})[i];if(!r)return s.instead?'An extra buy: no clear item to replace.':'';
+ const more=x=>x?` (${n0(Math.abs(x))} souls ${x>0?'more':'less'})`:'';
+ return`<b>Replace buy ${r.buy+1}, ${esc(item(s.path[r.buy].item).n)}</b>${more(r.costs)}.${r.then==null?'':` Buy ${r.then+1} then costs ${n0(r.more)} more.`}`};
 const qOpt=(i,text)=>`<li>${pic(i)}<p><b>${esc(item(i).n)}</b> ${text}</p></li>`;
 function qHealing(h,s){
  const x=s.healing;if(!x)return'';
  const own=x.own.map(n=>`<b>${esc(item(s.path[n].item).n)}</b> (buy ${n+1})`);
  const row=r=>{const w=r.worth,v=w&&V[w.verdict];
-  return qOpt(r.item,`${n0(item(r.item).c)} souls, around ${clock(r.time)}.${r.into==null?'':` Goes into buy ${r.into+1}.`}<br>${pc(r.share)} of ${esc(h.name)} players buy it in lane${r.few?', so it is rare here':''}.${w?`<br><span class="v ${v[0]}" style="white-space:normal">${v[1][0]} ${sg(w.mean)} (${sg(w.low)} to ${sg(w.high)}), all heroes</span>`:''}`)};
- return`<section><h3>Lane healing</h3>${own.length?`<p>Already in this build: ${own.join(', ')}.</p>`:''}${x.options.length?`<ul>${x.options.map(row).join('')}</ul><p class="small" style="margin-top:6px">An extra buy if you lose too much health. From ${n0(x.games)} ${esc(h.name)} games, all builds. ▲▼ is points of win rate against other lane buys of the same tier.</p>`:own.length?'':`<p>${esc(h.name)} players hardly ever buy any.</p>`}</section>`}
+  return qOpt(r.item,`${n0(item(r.item).c)} souls, around ${clock(r.time)}.${r.into==null?` ${qFor(s,r.item)}`:` Goes into buy ${r.into+1}.`}<br>${pc(r.share)} of ${esc(h.name)} players buy it in lane${r.few?', so it is rare here':''}.${w?`<br><span class="v ${v[0]}" style="white-space:normal">${v[1][0]} ${sg(w.mean)} (${sg(w.low)} to ${sg(w.high)}), all heroes</span>`:''}`)};
+ return`<section><h3>Lane healing</h3>${own.length?`<p>Already in this build: ${own.join(', ')}.</p>`:''}${x.options.length?`<ul>${x.options.map(row).join('')}</ul><p class="small" style="margin-top:6px">If you lose too much health. From ${n0(x.games)} ${esc(h.name)} games, all builds. ▲▼ is points of win rate against other lane buys of the same tier.</p>`:own.length?'':`<p>${esc(h.name)} players hardly ever buy any.</p>`}</section>`}
 // What long games would add far later than players really buy it.
 function qEarly(s,used){
  const a=(s.longer&&s.longer.early||[]).filter(x=>!used.has(x.item));a.forEach(x=>used.add(x.item));
- return a.length?`<section><h3>Early or not at all</h3><ul>${a.map(x=>qOpt(x.item,`${n0(item(x.item).c)}, usually bought around ${n0(x.usual)} souls. ${pc(x.rate)} buy it, hardly anyone late.`)).join('')}</ul></section>`:''}
+ return a.length?`<section><h3>Early or not at all</h3><ul>${a.map(x=>qOpt(x.item,`${n0(item(x.item).c)}, usually bought around ${n0(x.usual)} souls. ${qFor(s,x.item)} ${pc(x.rate)} buy it, hardly anyone late.`)).join('')}</ul></section>`:''}
 const qFine=e=>e&&!['clearly worse','leans worse','not enough data'].includes(e.verdict);
 function qSwaps(s,used){
- const a=s.situational.filter(r=>qFine(r.effect)&&!used.has(r.item)).slice(0,3);a.forEach(r=>used.add(r.item));
+ const a=s.situational.filter(r=>qFine(r.effect)&&!used.has(r.item)&&(!s.instead||s.instead[r.item])).slice(0,3);a.forEach(r=>used.add(r.item));
  // The step of the order at which similar players bought it instead, if it costs the same.
  const step=i=>s.path.map((p,n)=>({n,x:p.alternatives.find(a=>a.item==i)})).filter(r=>r.x&&item(s.path[r.n].item).c==item(i).c).sort((a,b)=>b.x.share-a.x.share)[0];
- return a.length?`<section><h3>Good swaps</h3><ul>${a.map(r=>{const t=step(r.item);return qOpt(r.item,`${n0(item(r.item).c)}, ${t?`instead of buy ${t.n+1}, ${esc(item(s.path[t.n].item).n)}`:`around ${clock(r.time)}`}. ${pc(r.rate)} buy it.`)}).join('')}</ul></section>`:''}
+ return a.length?`<section><h3>Good swaps</h3><ul>${a.map(r=>{const t=step(r.item);return qOpt(r.item,s.instead?`${n0(item(r.item).c)}, around ${clock(r.time)}. ${qFor(s,r.item)} ${pc(r.rate)} buy it.`:`${n0(item(r.item).c)}, ${t?`instead of buy ${t.n+1}, ${esc(item(s.path[t.n].item).n)}`:`around ${clock(r.time)}`}. ${pc(r.rate)} buy it.`)}).join('')}</ul></section>`:''}
 function qFoes(s,used){
  const a=s.counters.filter(r=>!r.in_path&&qFine(r.effect)&&!used.has(r.item)).slice(0,3);
- return a.length?`<section><h3>Against certain heroes</h3><ul>${a.map(r=>qOpt(r.item,`${n0(item(r.item).c)}, more often bought against ${r.heroes.slice(0,3).map(t=>esc(D.names[t.hero])).join(', ')}.`)).join('')}</ul></section>`:''}
+ return a.length?`<section><h3>Against certain heroes</h3><ul>${a.map(r=>qOpt(r.item,`${n0(item(r.item).c)}, more often bought against ${r.heroes.slice(0,3).map(t=>esc(D.names[t.hero])).join(', ')}. ${qFor(s,r.item)}`)).join('')}</ul></section>`:''}
 function quick(h,s,name){return safely(()=>{
  if(!s.path)return'';
  const used=new Set([...qAll(s).map(p=>p.item),...(s.healing?s.healing.options.map(r=>r.item):[])]),opt=qHealing(h,s)+qEarly(s,used)+qSwaps(s,used)+qFoes(s,used);

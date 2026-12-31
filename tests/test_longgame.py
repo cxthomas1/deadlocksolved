@@ -327,7 +327,7 @@ def test_nothing_below_changes(project):
 def test_the_other_stages_do_not_know_about_it():
     folder = Path(build.__file__).parent
     for file in folder.glob("*.py"):
-        if file.name not in {"longgame.py", "timing.py", "cli.py", "render.py"}:
+        if file.name not in {"longgame.py", "timing.py", "instead.py", "cli.py", "render.py"}:
             assert "longgame" not in file.read_text() and "data/long" not in file.read_text()
 
 
@@ -420,9 +420,10 @@ def test_a_late_part_of_any_shape_cannot_hurt_the_builds(project, caplog):
 
 
 def test_all_runs_every_step_in_order_and_can_do_without_the_extra_ones(monkeypatch, tmp_path):
-    order = (cli.fetch_all, cli.build_all, cli.types_all, cli.long_all, cli.timing_all)
-    assert cli.COMMANDS["all"] == (*order, cli.lane_all, cli.brawl_all, cli.render_all)
-    assert set(cli.EXTRA) == {*order[2:], cli.lane_all, cli.brawl_all}
+    order = (cli.fetch_all, cli.build_all, cli.types_all, cli.long_all)
+    order += (cli.timing_all, cli.lane_all, cli.instead_all)
+    assert cli.COMMANDS["all"] == (*order, cli.brawl_all, cli.render_all)
+    assert set(cli.EXTRA) == {*order[2:], cli.brawl_all}
     # It writes to a folder of its own.
     assert len({cli.WORK, cli.BUILDS, cli.TYPES, cli.LONG, cli.LANE, cli.BRAWL}) == 6
     for name in ("WORK", "BUILDS"):
@@ -447,6 +448,7 @@ def test_all_runs_every_step_in_order_and_can_do_without_the_extra_ones(monkeypa
         cli.WORTH,
         cli.LANE,
         cli.TIMING,
+        cli.INSTEAD,
     )
 
 

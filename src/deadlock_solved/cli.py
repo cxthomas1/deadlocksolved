@@ -1,4 +1,4 @@
-"""Command line entry point: fetch, build, types, long, timing, lane, brawl, render, or all of them."""
+"""Command line entry point: fetch, build, types, long, timing, lane, instead, brawl, render, or all of them."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ BUILDS = config.DATA / "builds"
 TYPES = config.DATA / "types"  # the gun, vitality and spirit builds, kept apart from BUILDS
 LONG = config.DATA / "long"  # how all of those go on in a long game, kept apart from both
 TIMING = config.DATA / "timing.json"  # which buys of LONG come too late, kept apart from it
+INSTEAD = config.DATA / "instead.json"  # which buy an optional item replaces
 LANE = config.DATA / "lane.json"  # healing in lane, shown next to all of those
 BRAWL = config.DATA / "brawl" / "lists"  # Street Brawl, another game mode with its own matches
 WORTH = config.DATA / "simulation" / "worth_trying.json"  # from a tool of its own, if it was run
@@ -119,6 +120,15 @@ def timing_all(client) -> None:
     timing.run(WORK, assets.load(client), BUILDS, TYPES, LONG, TIMING)
 
 
+def instead_all(client) -> None:
+    """Find which buy each optional item replaces. Only reads the other stages."""
+    from . import assets, instead
+
+    if not (BUILDS / "summary.json").exists():
+        raise SystemExit("no builds yet: run `deadlock-solved build` first")
+    instead.run(WORK, assets.load(client), BUILDS, TYPES, INSTEAD)
+
+
 def lane_all(client) -> None:
     """Count which healing items are bought in lane. Only reads BUILDS."""
     from . import assets, lane
@@ -148,9 +158,8 @@ def render_all(client) -> None:
 
     if not (BUILDS / "summary.json").exists():
         raise SystemExit("no builds yet: run `deadlock-solved build` first")
-    page = render.render(
-        client, assets.load(client), BUILDS, config.SITE, TYPES, LONG, BRAWL, WORTH, LANE, TIMING
-    )
+    extra = TYPES, LONG, BRAWL, WORTH, LANE, TIMING, INSTEAD
+    page = render.render(client, assets.load(client), BUILDS, config.SITE, *extra)
     log.info("page written to %s", page)
 
 
@@ -159,9 +168,10 @@ EXTRA = {  # steps that the page can do without
     long_all: "how the builds go on in a long game",
     timing_all: "the check for buys that come too late",
     lane_all: "lane healing",
+    instead_all: "what optional items replace",
     brawl_all: "new Street Brawl lists",
 }
-QUIET = {timing_all}  # and that are no reason to hold a new page back
+QUIET = {timing_all, instead_all}  # and that are no reason to hold a new page back
 COMMANDS = {
     "fetch": (fetch_all,),
     "build": (build_all,),
@@ -169,9 +179,11 @@ COMMANDS = {
     "long": (long_all,),
     "timing": (timing_all,),
     "lane": (lane_all,),
+    "instead": (instead_all,),
     "brawl": (brawl_all,),
     "render": (render_all,),
-    "all": (fetch_all, build_all, types_all, long_all, timing_all, lane_all, brawl_all, render_all),
+    "all": (fetch_all, build_all, types_all, long_all, timing_all, lane_all)
+    + (instead_all, brawl_all, render_all),
 }
 
 
