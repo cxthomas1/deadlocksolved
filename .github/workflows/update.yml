@@ -167,8 +167,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="page-$(date -u +%Y-%m-%d-%H%M)"
-          gzip -9 -c out/page/index.html > out/index.html.gz
-          gh release create "$tag" out/index.html.gz out/builds.tar.gz --target "$GITHUB_SHA" \
+          tar -C out/page -czf out/page.tar.gz index.html share.jpg
+          gh release create "$tag" out/page.tar.gz out/builds.tar.gz --target "$GITHUB_SHA" \
             --title "$tag" --notes "The page and the numbers behind it. To bring it back, run Restore with $tag."
           echo "TAG=$tag" >> "$GITHUB_ENV"
       - name: Publish

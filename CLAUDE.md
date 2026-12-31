@@ -327,7 +327,8 @@ title of its picture where it is not next to it.
   said further down (dates, the win-rate bars of the player builds), and two buttons jump to the
   abilities and the optional items. Measure both after changing anything above the build.
 - A gold line in the late game marks where most games end (`qPast`), also in the JPG.
-- `share.jpg` is the picture of link previews. Only the public copy uses it (`make_cloudflare_zip.py`).
+- `share.jpg` is the picture of link previews. Only the public copy uses it
+  (`automation/public_copy.py`, and `make_cloudflare_zip.py` by hand: change both).
 - The ability grid (icons, ● and the point costs, a row per ability) looks like the game. The owner
   likes it: keep it as it is, also in the JPG.
 - The colours (bottle green, candle gold, parchment) and the alley picture (`alley.webp`, the game's
@@ -354,7 +355,8 @@ title of its picture where it is not next to it.
 
 ### New patches and new heroes (`roster.py`)
 
-Run `all` again after a patch; nothing runs by itself. Heroes, items, prices, abilities and the
+GitHub runs `all` and publishes the page by itself every week, and one and three days after a patch,
+from what is on `main`: read `automation/README.md`. By hand, run `all` again after a patch. Heroes, items, prices, abilities and the
 last level come from the API, which `fetch` always reads anew. This was tried on made-up futures:
 new, removed and changed items, all orders legal; heroes released 2 hours to a day ago; a hero
 taken out; the first hours of a patch; a patch during an event.

@@ -34,8 +34,8 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           mkdir -p out/page
-          gh release download "$TAG" --pattern index.html.gz --dir out
-          gunzip -c out/index.html.gz > out/page/index.html
+          gh release download "$TAG" --pattern page.tar.gz --dir out
+          tar -C out/page -xzf out/page.tar.gz
       - name: Publish
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

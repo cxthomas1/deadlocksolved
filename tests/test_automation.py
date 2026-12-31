@@ -155,6 +155,7 @@ def test_posts_that_came_out_long_after_the_update():
 def test_public_copy():
     text = public_copy.public('<meta name="claude:search" content="a">rest')
     assert "claude:search" not in text and text.endswith("rest") and "og:title" in text
+    assert "deadlocksolved.pages.dev/share.jpg" in text and public_copy.PICTURE.exists()
     with pytest.raises(SystemExit):
         public_copy.public("nothing here")
 
