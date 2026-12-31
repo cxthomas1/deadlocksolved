@@ -231,6 +231,9 @@ The owner's wish of 31 December 2026: an optional item must name the buy it take
 - Tried on the last 20% of games: 96% of the swaps found in the first 80% still held.
 - Where players clearly skip nothing the page says "an extra buy". Going by price alone was tried
   and dropped: only 29% of those held.
+- The order it checks is the one on the page, **with the long-game buys** that `timing` left in. Before,
+  145 of 1,646 swaps broke a later buy. So run `instead` again after `long` or `timing`, else the
+  page leaves the swaps out and the log says so.
 - It says what players leave out, not that the swap wins more. Each swap is checked on its own.
 
 ### Street Brawl (`brawl_games.py`, `brawl.py`)
@@ -262,8 +265,10 @@ of the same day, and `render` leaves the whole part out if there are no lists.
 - **How it looks** (the owner's wish, 31 December 2026, after their other Solved page): no tabs. A hero
   page has the ability points on top and then all five tiers under each other, with Great, Good, Fine
   and Skip. These words go by the number itself (`sbBand`: 1.5, 0.5 and -0.5), so they never
-  disagree with the order; colour says what is beyond luck. A tap on an item opens its card. The
-  front page shows every hero's three best items of each tier. Checks and method are folded shut.
+  disagree with the order; only what is beyond luck is coloured. Numbers compare within a tier, so the
+  page says that a higher tier is usually better, and the search puts what it finds in order with the
+  tier counted in. A tap on an item opens its card. The front page shows every hero's three best items
+  of each tier. Checks and method are folded shut.
 - **An item's number** is in points of round win chance, for each round it is held, next to the
   usual pick of this hero's players from the same tier. `up` says what a tier more is worth and
   `enhanced` what the enhanced version adds, so they can be added up.
@@ -309,19 +314,33 @@ are at the bottom ("About this build"). The sections "Item order in detail" and 
 taken out on 31 December 2026 (the owner's wish): the top of the page shows both. What only they
 warned of is in "About this build".
 
+Imbue targets stand on the item itself, in the order, the optional items and the JPG. There is no list
+of other starts: a build shows its best start only (both the owner's wish, 31 December 2026). The
+other starts are still in `data/builds/` (`openings`), only not on the page.
+
 **Little text, let the pictures talk** (the owner, 31 December 2026). An item, an arrow and an item or
 ability say most of it. Everything to read (why these items, all swaps, answers, notes) is folded shut
 under the build. Do not add sentences outside the folds. How many games a number rests on is in the
 title of its picture where it is not next to it.
 
+- **The build and the abilities come first on the screen.** On a phone the top leaves out what is also
+  said further down (dates, the win-rate bars of the player builds), and two buttons jump to the
+  abilities and the optional items. Measure both after changing anything above the build.
+- A gold line in the late game marks where most games end (`qPast`), also in the JPG.
+- `share.jpg` is the picture of link previews. Only the public copy uses it (`make_cloudflare_zip.py`).
 - The ability grid (icons, ● and the point costs, a row per ability) looks like the game. The owner
   likes it: keep it as it is, also in the JPG.
 - The colours (bottle green, candle gold, parchment) and the alley picture (`alley.webp`, the game's
   own art) are those of the owner's other Solved page (the owner's wish). The JPG reads the colours from the
   page's CSS.
-- `quick.js` only shows what the builds already hold. Swaps and answers that lean worse are left out.
-- **Lane healing says only "Buy it 1st or 2nd."** (the owner, 31 December 2026: any later and it does
-  not matter). No shares, win numbers or swap next to it; `lane.json` still holds them.
+- `quick.js` only shows what the builds already hold. Swaps and answers that lean worse are left out,
+  also an answer to a hero that this build rates worse. "Good swaps" are only those that win more;
+  the ones too close to call are called common.
+- A long-game buy that is worse than others at its price says "fine to skip", also in the JPG (`qSkip`).
+- **Lane healing is an emergency buy** (the owner, 31 December 2026): you lost the first wave badly and
+  must heal, so you buy one now, and the normal build comes after it. It replaces nothing, and it is
+  shown even if it is a weak buy for this build otherwise. Any later than 1st or 2nd it does not
+  matter. No shares, win numbers or swap next to it; `lane.json` still holds them.
 - `lane.py` never changes a build. No other stage imports it, and `test_lane.py` checks this. If it
   fails or belongs to older builds, the page goes without it.
 - Healing items are found by what they do (`HEALS`, `LIFESTEAL`), tiers 1 and 2 only. How many

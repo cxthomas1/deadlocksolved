@@ -16,3 +16,5 @@ __pycache__/
 dist/
 build/
 site/
+# old projects, private: never upload
+/archive/
