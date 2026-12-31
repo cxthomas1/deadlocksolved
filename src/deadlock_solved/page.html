@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Deadlock Solved</title>
-<meta name="claude:search" content="Item builds for every playable Deadlock hero, worked out from ranked match data. Pick a hero to see each build style, the item order with costs and times, what to sell, imbue targets and ability order, each with sample sizes and confidence. Dark brown and gold page with colour-coded item tiles, like a build guide or tier site.">
+<meta name="claude:search" content="Item builds for every playable Deadlock hero, worked out from ranked match data. Pick a hero to see each build style, the item order with costs and times, what to sell, imbue targets and ability order, each with sample sizes and confidence. Dark green and gold page with colour-coded item tiles, like a build guide or tier site.">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=Federo&display=swap">
 <style>
-:root{color-scheme:dark;/* the game's cream and gold on dark brown, with its three item colours */
---bg:#1b1714;--deep:#110e0c;--panel:#2c251f;--line:#51453a;--ink:#ffefd7;--dim:#bcad97;--gold:#e7b659;
---weapon:#e8953a;--vitality:#8cc63f;--spirit:#c58bff;--good:#7ed491;--bad:#ff8266}
+:root{color-scheme:dark;/* the alley behind the headings: bottle green, candle gold, parchment, and the three item colours */
+--bg:#0b1310;--deep:#10201a;--panel:#1a2b24;--line:#30483d;--ink:#f3ecdb;--dim:#a3b3a8;--gold:#e6ba5c;
+--weapon:#d6862f;--vitality:#4a9c5d;--spirit:#a88bee;--good:#4fb592;--bad:#e07f5a}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:72px}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Alegreya Sans",system-ui,sans-serif;font-variant-numeric:lining-nums tabular-nums;overflow-x:clip}
@@ -19,8 +19,12 @@ h1{font-size:clamp(32px,4.6vw,52px)}h2{font-size:clamp(24px,2.6vw,31px);margin-b
 h3{font-size:18px;margin:0 0 4px;line-height:1.25}
 p{margin:0 0 12px;max-width:70ch}a{color:inherit}
 .band{padding:clamp(24px,3.2vw,44px) max(16px,calc((100vw - 1240px)/2))}
-.deep{background:var(--deep)}.dim{color:var(--dim)}.small{font-size:15px}
-.top{position:sticky;top:0;z-index:5;background:var(--deep);display:flex;gap:10px 22px;align-items:center;flex-wrap:wrap;padding-block:9px;border-bottom:1px solid var(--line)}
+.deep{background:var(--deep)}
+/* the picture, fading in from the left; on a hero page only behind the name */
+.alley,.first{position:relative;isolation:isolate}.alley{padding-block:clamp(30px,5vw,64px)}
+.alley::before,.first::before{content:"";position:absolute;z-index:-1;inset:0;background:var(--alley) 100% 42%/max(1100px,62vw) auto no-repeat;-webkit-mask-image:linear-gradient(90deg,transparent 38%,#000 82%);mask-image:linear-gradient(90deg,transparent 38%,#000 82%);opacity:.8}
+.first::before{bottom:auto;height:300px;-webkit-mask-image:linear-gradient(#000 35%,transparent),linear-gradient(90deg,transparent 38%,#000 82%);-webkit-mask-composite:source-in;mask-image:linear-gradient(#000 35%,transparent),linear-gradient(90deg,transparent 38%,#000 82%);mask-composite:intersect}.dim{color:var(--dim)}.small{font-size:15px}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;gap:10px 22px;align-items:center;flex-wrap:wrap;padding-block:9px;border-bottom:1px solid var(--line)}
 .brand{color:var(--gold);font-size:23px;text-decoration:none;margin-right:auto}
 .top nav{display:flex;gap:4px}.top nav a{padding:10px 12px;text-decoration:none;border-radius:6px}
 .top nav a:hover,.top nav a[aria-current]{background:var(--panel)}
@@ -34,20 +38,20 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--ink);outline-offset
 .gap:hover b{text-decoration:underline}
 .heroes{display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:12px}
 .hero{display:grid;grid-template-columns:58px minmax(0,1fr);gap:0 12px;padding:10px;background:var(--panel);border-radius:8px;text-decoration:none;align-content:start}
-.hero:hover{background:#3b3128}.hero h3{align-self:end}.hero .face{grid-row:span 2}
-.face{width:58px;height:58px;border-radius:6px;display:grid;place-items:center;overflow:hidden;font:26px/1 Federo,serif;background:var(--c,#51453a);color:#fff;position:relative}
+.hero:hover{background:#253b32}.hero h3{align-self:end}.hero .face{grid-row:span 2}
+.face{width:58px;height:58px;border-radius:6px;display:grid;place-items:center;overflow:hidden;font:26px/1 Federo,serif;background:var(--c,#30483d);color:#fff;position:relative}
 .face .i-face{width:100%;height:100%}
 /* hero page */
 .head{display:flex;gap:18px;align-items:center;margin-bottom:20px}.head .face{width:92px;height:92px;font-size:44px;flex:none}
 .styles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
 .style{text-align:left;display:block;background:var(--panel);border:2px solid transparent;border-radius:8px;padding:12px 14px;text-decoration:none}
-.style[aria-current]{background:var(--ink);color:#1b1714}.style[aria-current] .dim{color:#5c4d3d}
+.style[aria-current]{background:var(--ink);color:#0b1310}.style[aria-current] .dim{color:#4a5a50}
 .style:hover{border-color:var(--ink)}.style p{margin:0}.style h3{display:flex;gap:4px 8px;flex-wrap:wrap;align-items:center}
-.tag{display:inline-block;background:var(--good);color:#1d1508;border-radius:4px;padding:1px 8px;font-size:14px;font-weight:700;vertical-align:2px}
+.tag{display:inline-block;background:var(--good);color:#17140a;border-radius:4px;padding:1px 8px;font-size:14px;font-weight:700;vertical-align:2px}
 .tag.warn{background:var(--weapon)}.tag.off{background:var(--line);color:var(--ink)}
 .pick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;max-width:760px;margin:0 0 22px}
 .pick a{background:var(--panel);border:2px solid transparent;border-top:5px solid var(--s,var(--gold));border-radius:8px;padding:8px 12px 10px;text-decoration:none;line-height:1.25}
-.pick a:hover{border-color:var(--ink)}.pick a[aria-current]{background:var(--ink);color:#1b1714}.pick a[aria-current] .dim{color:#5c4d3d}.pick b{display:block;font-size:19px}
+.pick a:hover{border-color:var(--ink)}.pick a[aria-current]{background:var(--ink);color:#0b1310}.pick a[aria-current] .dim{color:#4a5a50}.pick b{display:block;font-size:19px}
 .mix{display:flex;gap:2px;height:14px;max-width:520px;margin:4px 0 6px}.mix i{background:var(--s)}.mix i:first-child{border-radius:4px 0 0 4px}.mix i:last-child{border-radius:0 4px 4px 0}
 .stage{margin-top:20px}.stage>h3{display:flex;gap:10px;align-items:baseline}
 .path{display:grid;grid-template-columns:repeat(auto-fill,minmax(164px,1fr));gap:10px;margin:8px 0 0;padding:0;list-style:none}
@@ -66,7 +70,7 @@ td{padding:8px 14px 8px 0;border-top:1px solid var(--line);vertical-align:top}td
 .num{text-align:right;white-space:nowrap}
 .ap{display:grid;grid-template-columns:minmax(110px,170px) repeat(16,minmax(16px,1fr));gap:3px;margin-top:10px;align-items:center}
 .ap b{font-size:16px;line-height:1.1;padding-right:8px;display:flex;gap:8px;align-items:center}.ap b .i-spell{width:28px;height:28px;flex:none}.ap>span{height:30px;background:var(--panel);border-radius:4px;display:grid;place-items:center;font-size:15px}
-.ap .on{background:var(--spirit);color:#1d0f33;font-weight:800}.ap .un{background:var(--ink);color:#1b1714;font-weight:800}.ap .h{background:none;color:var(--dim);height:20px;font-size:13px}
+.ap .on{background:var(--spirit);color:#1d0f33;font-weight:800}.ap .un{background:var(--ink);color:#0b1310;font-weight:800}.ap .h{background:none;color:var(--dim);height:20px;font-size:13px}
 .ci{display:inline-flex;flex-wrap:wrap;gap:0 10px;align-items:center}.ci>span{white-space:nowrap}
 .bar{position:relative;height:18px;width:104px;display:inline-block}.bar::before{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px solid var(--dim)}
 .bar i{position:absolute;top:8px;height:2px;background:var(--v)}.bar u{position:absolute;top:4px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--v);box-shadow:0 0 0 2px var(--bg)}
@@ -79,12 +83,13 @@ details>summary{cursor:pointer;font:clamp(24px,2.6vw,31px)/1.08 Federo,"Alegreya
 .scroll{overflow-x:auto}.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:18px 30px;margin:18px 0 0}
 .facts b{display:block;font:34px/1.1 Federo,serif}.empty{padding:26px 0}
 @media(max-width:360px){.pick{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.pick{gap:6px}.pick a{padding:7px 7px 8px}.pick b{font-size:17px}.v{white-space:normal}.top{position:static}html{scroll-padding-top:0}#find{width:100%;order:3}.gap{grid-template-columns:minmax(0,1fr)}.path{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:700px){.alley::before,.first::before{opacity:.3}.pick{gap:6px}.pick a{padding:7px 7px 8px}.pick b{font-size:17px}.v{white-space:normal}.top{position:static}html{scroll-padding-top:0}#find{width:100%;order:3}.gap{grid-template-columns:minmax(0,1fr)}.path{grid-template-columns:repeat(2,minmax(0,1fr))}
 .ap{grid-template-columns:repeat(16,minmax(0,1fr))}.ap b{grid-column:1/-1;margin-top:6px}.ap .corner{display:none}
 .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0 3px 8.4em}.stack td::before{content:attr(data-l);float:left;width:8em;margin-left:-8.4em;color:var(--dim)}.stack td:empty{display:none}.stack .num{text-align:left;white-space:normal}.stack td:first-child{padding-left:0;font-size:18px}.stack td:first-child::before{display:none}}
 /*QUICK_CSS*/
 /*BRAWL_CSS*/
 /*WORTH_CSS*/
+:root{--alley:url(/*ALLEY*/)}
 /*ICONS*/
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 </style>
@@ -126,7 +131,7 @@ const thin=h=>h.emissary?` <span class="tag warn" style="font-family:'Alegreya S
 let sort='name';
 function home(){
  const g=H.filter(h=>h.recommended).map(h=>({h,b:h.styles[h.recommended],p:h.styles[0]})).sort((a,b)=>b.b.over_popular.effect.mean-a.b.over_popular.effect.mean);
- $('view').innerHTML=`<section class="band deep"><h1>Builds for all ${H.length} heroes</h1>
+ $('view').innerHTML=`<section class="band deep alley"><h1>Builds for all ${H.length} heroes</h1>
  <p style="margin:14px 0 0">Item builds for ${H.length} Deadlock heroes from ${n0(F.matches)} ranked matches at Oracle 1 and above, ${span}, all since the last balance patch.</p></section>
  <section class="band"><h2>Pick a hero</h2>${D.types?'<p>These are the builds that players really use. Every hero page also has a gun, a vitality and a spirit build to try.</p>':''}<div class="tools"><label for="sort">Sort by</label><select id="sort"><option value="name">Name</option><option value="games">Most played</option><option value="styles">Number of builds</option></select></div><div class="heroes" id="grid"></div></section>
  ${g.length?`<section class="band deep" style="border-bottom:1px solid var(--line)"><h2>On ${g.length} ${g.length>1?'heroes':'hero'}, a less common build beats the most played one</h2><p>The differences hold after accounting for rank, drafts and who plays the build.</p><div class="gaps">${g.map(({h,b,p})=>`<a class="gap" href="#${slug(h.name)}"><b>${esc(h.name)}</b><span><b>${esc(b.name)}</b> <span class="dim">played by ${pc(b.share)}, more often: ${esc(p.name)} (${pc(p.share)})</span></span>${ci(b.over_popular.effect,6,'wide')}</a>`).join('')}</div><p class="dim small" style="margin-top:10px">Points of win rate over the most played build, with the 95% range. The line on the left is zero.</p></section>`:''}`;
@@ -300,7 +305,7 @@ const onLong=L=>safely(()=>{const q=L.test;
 function method(){
  const L=Object.keys(C.held_out).filter(k=>+k),h=C.held_out,rs=h['recommended style'],W=C.win_model,pt=(e,se)=>({mean:e,sd:se,verdict:Math.abs(e)>1.96*se?(e>0?'clearly helps':'clearly worse'):'too close to call'});
  const row=(t,x,m,sub='')=>x?`<tr><td><b>${t}</b>${sub?`<br><span class="dim small">${sub}</span>`:''}</td><td>${ci(pt(x.plain,x.plain_se),m)}</td><td>${ci(pt(x.within,x.within_se),m)}</td><td class="num">${x.n}</td></tr>`:'';
- $('view').innerHTML=`<section class="band deep"><h1>How the builds are made, and how far to trust them</h1>
+ $('view').innerHTML=`<section class="band deep alley"><h1>How the builds are made, and how far to trust them</h1>
  <p style="margin-top:14px">Each build is what strong players really do, step by step, with a nudge toward items that win more than their alternatives. Nothing is ranked by raw win rate: across items, raw win rate follows how far ahead the buyers already were (correlation ${C.raw_vs_before_correlation.toFixed(2)}), not how good the item is.</p>
  <div class="facts"><div><b>${n0(F.matches)}</b>ranked matches</div><div><b>${n0(F.purchases/1e6)} million</b>item purchases</div><div><b>Oracle 1+</b>average rank of the match${H.some(x=>x.emissary)?', with labelled Emissary games for thin heroes':''}</div><div><b>${span.replace(/ \d{4}/g,'')}</b>since the last balance patch${F.run&&F.run.event_windows_skipped?', until the holiday event':''}</div></div></section>
  <section class="band"><div class="two"><div><h2>The method</h2>

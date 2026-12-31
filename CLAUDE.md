@@ -269,8 +269,9 @@ Also the owner's order for the page: the player builds stand above the build, th
 
 - The ability grid (icons, ● and the point costs, a row per ability) looks like the game. The owner
   likes it: keep it as it is, also in the JPG.
-- The colours are the game's: cream, gold and red from the API's `generic-data`, on dark brown. The
-  JPG reads them from the page's CSS.
+- The colours (bottle green, candle gold, parchment) and the alley picture (`alley.webp`, the game's
+  own art) are those of the owner's other Solved page (the owner's wish). The JPG reads the colours from the
+  page's CSS.
 - `quick.js` only shows what the builds already hold. Swaps and answers that lean worse are left out.
 - `lane.py` never changes a build. No other stage imports it, and `test_lane.py` checks this. If it
   fails or belongs to older builds, the page goes without it.

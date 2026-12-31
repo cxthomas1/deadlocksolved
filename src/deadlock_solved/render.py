@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import math
@@ -13,6 +14,7 @@ from .assets import Assets
 
 log = logging.getLogger(__name__)
 TEMPLATE = Path(__file__).with_name("page.html")
+ALLEY = Path(__file__).with_name("alley.webp")  # the game's own art, behind the headings
 QUICK_LOOK = [Path(__file__).with_name(f"quick.{kind}") for kind in ("css", "js")]
 BRAWL_LOOK = [Path(__file__).with_name(f"brawl.{kind}") for kind in ("css", "js")]
 WORTH_LOOK = [Path(__file__).with_name(f"worth.{kind}") for kind in ("css", "js")]
@@ -128,7 +130,7 @@ def page_data(
         for style in hero["styles"]:
             _with_imbues(style, assets.catalog)
             style.pop("curve", None)
-        hero["color"] = (raw.get("colors") or {}).get("style_hex", "#51453a")
+        hero["color"] = (raw.get("colors") or {}).get("style_hex", "#30483d")
         hero["abilities"] = list(assets.signature[hid])
         if by_type.get(hid):
             hero["types"] = by_type[hid]
@@ -214,6 +216,8 @@ def render(
     page = page.replace("/*BRAWL_CSS*/", look[0]).replace("/*BRAWL_JS*/", look[1])
     look = [f.read_text(encoding="utf-8") if "worth" in data else "" for f in WORTH_LOOK]
     page = page.replace("/*WORTH_CSS*/", look[0]).replace("/*WORTH_JS*/", look[1])
+    alley = base64.b64encode(ALLEY.read_bytes()).decode()
+    page = page.replace("/*ALLEY*/", f"data:image/webp;base64,{alley}")
     page = page.replace("/*ICONS*/", css).replace("/*DATA*/", text)
     site.mkdir(parents=True, exist_ok=True)
     out = site / "index.html"
