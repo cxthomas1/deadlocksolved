@@ -45,6 +45,22 @@ def test_it_says_what_a_missing_part_costs_later():
     assert instead.swap(_order([11, 12, 14], {14: 12}), 1, 1, CAT) == {"buy": 1, "costs": 0}
 
 
+def test_a_swap_must_also_suit_the_long_game_buys(tmp_path):
+    orders = [[11, 12, 14, 5, 16]] * 100 + [ORDER] * 200
+    g = games(tmp_path, orders, accounts=range(len(orders)))
+
+    def find(late, sell=None):
+        whole = _order([*ORDER, *late], sell)
+        return instead.check(g, np.ones(g.n, bool), whole[: len(ORDER)], whole[len(ORDER) :])
+
+    assert find([])[5]["buy"] == 3
+    assert 5 not in find([5])  # bought later anyway
+    assert find([2], {2: 15})[5]["buy"] == 3  # what sells the old item now sells the new one
+    parts = [i for i in CAT.items if 15 in CAT.ancestors(i)]
+    for i in parts:  # made from the old item: the page must say that it gets dearer
+        assert find([i])[5]["then"] == len(ORDER)
+
+
 def test_only_the_build_itself_counts_if_it_has_enough_buyers(tmp_path):
     orders = [[11, 12, 14, 5, 16]] * 100 + [ORDER] * 200 + [[11, 12, 5, 15, 16]] * 400
     g = games(tmp_path, orders, accounts=range(len(orders)))
@@ -67,11 +83,11 @@ def _page(p, file=None):
     return render.page_data(p.assets, p.builds, p.types, p.long, instead=file)
 
 
-def test_no_build_changes_whatever_is_in_the_file(done, caplog):
+def test_no_build_changes_whatever_is_in_the_file(done, caplog, tmp_path):
     p = done
     folders = p.work, p.builds, p.types, p.long
     before, plain = [files(f) for f in folders], _page(p)
-    data = instead.run(p.work, p.assets, p.builds, p.types, p.file)
+    data = instead.run(p.work, p.assets, p.builds, p.types, p.long, tmp_path / "none", p.file)
     assert [files(f) for f in folders] == before
     page = _page(p, p.file)
     shown = [

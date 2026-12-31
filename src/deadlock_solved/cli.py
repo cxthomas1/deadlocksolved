@@ -126,7 +126,7 @@ def instead_all(client) -> None:
 
     if not (BUILDS / "summary.json").exists():
         raise SystemExit("no builds yet: run `deadlock-solved build` first")
-    instead.run(WORK, assets.load(client), BUILDS, TYPES, INSTEAD)
+    instead.run(WORK, assets.load(client), BUILDS, TYPES, LONG, TIMING, INSTEAD)
 
 
 def lane_all(client) -> None:

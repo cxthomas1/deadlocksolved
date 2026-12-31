@@ -3,7 +3,7 @@
 Souls are limited, so whoever buys one item goes without another. For every item an order does not
 hold, this stage compares players of that build once they have spent the same: which buy of the
 order do those with the item lack more often than those without it? Only swaps that the shop allows
-count, with the rest of the order as it is.
+count, with the rest of the order as it is, also the buys of a long game that the page puts after it.
 
 It runs after the builds, only reads what they left behind and writes one file of its own. The
 page goes without this part if the file is missing or belongs to other builds.
@@ -79,8 +79,11 @@ def skipped(first, far, k: int, old: int, souls: float) -> tuple[float, float, i
     return b.mean() - a.mean(), float(np.sqrt(a.var() / len(a) + b.var() / len(b))), n
 
 
-def replaces(first, far, path: list[dict], k: int, index) -> dict | None:
-    """The buy that an item takes the place of, or None if players do not clearly skip any."""
+def replaces(first, far, path: list[dict], k: int, index, late=()) -> dict | None:
+    """The buy that an item takes the place of, or None if players do not clearly skip any.
+
+    `late`: the long-game buys after the order. None of them is replaced, but all must still work.
+    """
     catalog, buyers = index.catalog, np.isfinite(first[:, k])
     if buyers.sum() < FEW:
         return None
@@ -89,7 +92,7 @@ def replaces(first, far, path: list[dict], k: int, index) -> dict | None:
     for at, p in enumerate(path):
         if abs(spent[at] - usual) > max(NEAR, FAR * usual):
             continue
-        if not (new := swap(path, at, item, catalog)):
+        if not (new := swap([*path, *late], at, item, catalog)):
             continue
         # One purchase later, so that there was time for both.
         souls = max(usual, spent[at]) + catalog[item].cost
@@ -103,9 +106,9 @@ def replaces(first, far, path: list[dict], k: int, index) -> dict | None:
     return new | {"less": round(-float(less), 3), "usual": round(usual)}
 
 
-def check(g: HeroGames, mine: np.ndarray, path: list[dict]) -> dict:
+def check(g: HeroGames, mine: np.ndarray, path: list[dict], late=()) -> dict:
     """For every item the order lacks: what it replaces."""
-    held = {p["item"] for p in path}
+    held = {p["item"] for p in [*path, *late]}
     parts = {a for i in held for a in g.index.catalog.ancestors(i)}
     first, far = bought_by(g)
     own, out = (first[mine], far[mine]), {}
@@ -113,34 +116,52 @@ def check(g: HeroGames, mine: np.ndarray, path: list[dict]) -> dict:
         if item in held or item in parts:
             continue
         few = np.isfinite(own[0][:, k]).sum() < FEW
-        if found := replaces(*((first, far) if few else own), path, k, g.index):
+        if found := replaces(*((first, far) if few else own), path, k, g.index, late):
             out[item] = found
     return out
 
 
+def _late(row: dict) -> list[dict]:
+    """The long-game buys the page shows after this order."""
+    return row.get("longer", {}).get("path", [])
+
+
+def _for(g, mine, path: list[dict], late: list[dict]) -> dict:
+    return {"for": _key([*path, *late]), "items": check(g, mine, path, late)}
+
+
 def _hero_pass(args) -> tuple[int, dict]:
-    hid, saved, types = args
+    hid, saved, types, late = args
     g = build._load(hid)
     bytype._check_items(g, hid, saved["styles"])
     style, (kinds, _) = np.load(build._style_file(hid)), bytype.label(g)
     out = {"tabs": {}, "types": {}}
     for n, s in enumerate(saved["styles"]):
         if s.get("path"):
-            out["tabs"][n] = {"for": _key(s["path"]), "items": check(g, style == n, s["path"])}
+            out["tabs"][n] = _for(g, style == n, s["path"], late["tabs"][n])
     for name, s in types.items():
         if s.get("path"):
             kind = list(bytype.TYPES).index(name) if name in bytype.TYPES else None
-            found = check(g, bytype._is(kinds, kind), s["path"])
-            out["types"][name] = {"for": _key(s["path"]), "items": found}
+            mine = bytype._is(kinds, kind)
+            out["types"][name] = _for(g, mine, s["path"], late["types"].get(name, []))
     return hid, out
 
 
-def run(work: Path, assets: Assets, builds: Path, types: Path, out: Path) -> dict:
+def run(work: Path, assets: Assets, builds: Path, types: Path, long: Path, timing: Path, out: Path):
     """Write one file. Changes nothing in the other folders."""
     built_at = json.loads((builds / "summary.json").read_text())["built_at"]
     typed = render.load_extra(types, built_at)[1]
     heroes = [h for h in assets.heroes if (builds / f"{h}.json").exists()]
-    jobs = [(h, json.loads((builds / f"{h}.json").read_text()), typed.get(h, {})) for h in heroes]
+    # The orders as the page shows them, with the long-game buys that `timing` left in.
+    late = {
+        h["id"]: {
+            "tabs": [_late(s) for s in h["styles"]],
+            "types": {t: _late(s) for t, s in h.get("types", {}).items()},
+        }
+        for h in render.page_data(assets, builds, types, long, timing=timing)["heroes"]
+    }
+    saved = {h: json.loads((builds / f"{h}.json").read_text()) for h in heroes}
+    jobs = [(h, saved[h], typed.get(h, {}), late[h]) for h in heroes]
     os.environ["OPENBLAS_NUM_THREADS"] = "1"  # as in build.run
     fresh = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(build.WORKERS, fresh, build._init, (work, assets)) as pool:
@@ -160,7 +181,7 @@ def add(file: Path | None, built_at: int, heroes: list[dict]) -> None:
     """Put it next to the orders of the page. Changes nothing else, whatever is wrong."""
     if not file or not file.exists():
         return
-    found = []
+    found, other = [], 0
     try:
         data = json.loads(file.read_text())
         if data["made_from"] != built_at:
@@ -173,7 +194,10 @@ def add(file: Path | None, built_at: int, heroes: list[dict]) -> None:
             rows = [(mine["tabs"].get(str(n)), s) for n, s in enumerate(hero["styles"])]
             rows += [(mine["types"].get(t), s) for t, s in hero.get("types", {}).items()]
             for x, s in rows:
-                if not x or not s.get("path") or x["for"] != _key(s["path"]):
+                if not x or not s.get("path"):
+                    continue
+                if x["for"] != _key([*s["path"], *_late(s)]):
+                    other += 1
                     continue
                 shown = {r["item"] for k in ("situational", "counters") for r in s.get(k, [])}
                 shown |= {r["item"] for r in s.get("longer", {}).get("early", [])}
@@ -181,5 +205,7 @@ def add(file: Path | None, built_at: int, heroes: list[dict]) -> None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         log.warning("optional items replace nothing, run `deadlock-solved instead`: %r", e)
         return
+    if other:
+        log.warning("%d orders have changed since, run `deadlock-solved instead`", other)
     for s, instead in found:
         s["instead"] = instead

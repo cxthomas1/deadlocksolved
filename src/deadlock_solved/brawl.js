@@ -15,10 +15,14 @@ const sbDays=`${day(B.run.since)} to ${day(B.run.until)}`,sbBy=Object.fromEntrie
 const SBBAND=['Great','Good','Fine','Skip'],sbBand=w=>{const r=Math.round(w*10)/10;return r>=1.5?0:r>=.5?1:r>-.5?2:3};
 const sbTip=x=>`${sbItem(x.i).n} ${sg(x.w)} ± ${(1.96*x.sd).toFixed(1)}`;
 const sbIcon=(x,cls='')=>`<button type="button" class="sb-ic ${sbItem(x.i).s} ${cls}" data-sb="${x.i}" title="${esc(sbTip(x))}" aria-label="${esc(sbTip(x))}">${sbPic(x.i)}</button>`;
-const sbChip=x=>`<button type="button" class="sb-chip ${sbItem(x.i).s}" data-sb="${x.i}">${sbPic(x.i)}<b>${esc(sbItem(x.i).n)}</b><span class="${SBV[sbSure(x)][0]}">${sg(x.w)}<small>± ${(1.96*x.sd).toFixed(1)}</small></span></button>`;
+const sbChip=x=>`<button type="button" class="sb-chip ${sbItem(x.i).s}" data-sb="${x.i}">${sbPic(x.i)}<b>${esc(sbItem(x.i).n)}</b><span class="${SBV[[0,2,2,2,4][sbSure(x)]][0]}">${sg(x.w)}<small>± ${(1.96*x.sd).toFixed(1)}</small></span></button>`;
 // The whole list, all five tiers under each other. A tap on an item opens its card.
 function sbRanking(tiers){
- return`<div class="sb-list">${tiers.map((T,j)=>{const rows=T.items.map(sbRow);return`<section class="sb-tier"><div><h3>${sbTier[j]}</h3><p><span>${rows.length} items</span><span>Enhanced ${sg(T.enhanced.worth)}</span>${T.up?`<span>Over ${sbTier[j-1]} ${sg(T.up.worth)}</span>`:''}</p></div><div class="sb-words">${SBBAND.map((w,b)=>{const l=rows.filter(x=>sbBand(x.w)==b);return l.length?`<h4 class="b${b}">${w}</h4><div class="${b<3?'sb-chips':'sb-rest'}">${l.map(x=>b<3?sbChip(x):sbIcon(x)).join('')}</div>`:''}).join('')}</div></section>`}).join('')}</div>`}
+ return`<div class="sb-list">${tiers.map((T,j)=>{const rows=T.items.map(sbRow);return`<section class="sb-tier"><div><h3>${sbTier[j]}</h3><p><span>${rows.length} items</span><span>Enhanced ${sg(T.enhanced.worth)}</span>${T.up?`<span><b>${sg(T.up.worth)}</b> over ${sbTier[j-1]}</span>`:''}</p></div><div class="sb-words">${SBBAND.map((w,b)=>{const l=rows.filter(x=>sbBand(x.w)==b);return l.length?`<h4 class="b${b}">${w}</h4><div class="${b<3?'sb-chips':'sb-rest'}">${l.map(x=>b<3?sbChip(x):sbIcon(x)).join('')}</div>`:''}).join('')}</div></section>`}).join('')}</div>`}
+// Every number is about one tier, so how do two tiers compare?
+const sbTiers=tiers=>tiers.every(T=>!T.up||T.up.worth>1.96*T.up.sd)?'<b>Offered different tiers? The higher tier is usually better.</b>':'';
+// What an item is worth next to a usual pick of the lowest tier, so that items of two tiers compare.
+const sbTotal=(tiers,j,x)=>x.w+tiers.slice(0,j+1).reduce((s,T)=>s+(T.up?T.up.worth:0),0);
 const sbKeyOf=x=>x.toLowerCase().replace(/[^a-z0-9]/g,'');
 const sbSearch=label=>`<input id="sbfind" class="sb-find" type="search" placeholder="${label}" aria-label="${label}" autocomplete="off">`;
 function sbCard(i,tiers,h){
@@ -36,7 +40,13 @@ function sbCard(i,tiers,h){
 // Taps open cards; the search dims what does not fit.
 function sbDraw(tiers,h){
  $('view').querySelectorAll('.sb-list [data-sb]').forEach(b=>b.onclick=()=>sbCard(b.dataset.sb,tiers,h));
- const f=$('sbfind');if(h&&f)f.oninput=()=>{const q=sbKeyOf(f.value);$('view').querySelectorAll('.sb-list [data-sb]').forEach(b=>b.classList.toggle('no',!!q&&!sbKeyOf(sbItem(b.dataset.sb).n).includes(q)))}}
+ const f=$('sbfind'),box=$('sbhits');if(!h||!f)return;
+ f.oninput=()=>{
+  const q=sbKeyOf(f.value),fits=i=>sbKeyOf(sbItem(i).n).includes(q);
+  $('view').querySelectorAll('.sb-list [data-sb]').forEach(b=>b.classList.toggle('no',!!q&&!fits(b.dataset.sb)));
+  const hit=q?tiers.flatMap((T,j)=>T.items.map(sbRow).filter(x=>fits(x.i)).map(x=>({x,j,v:sbTotal(tiers,j,x)}))).sort((a,b)=>b.v-a.v):[];
+  box.innerHTML=!q?'':hit.length?`<div class="sb-chips">${hit.slice(0,8).map(({x,j})=>sbChip(x).replace('</b>',`<small>${sbTier[j]}, ${SBBAND[sbBand(x.w)].toLowerCase()}</small></b>`)).join('')}</div>${hit.length>1?`<p class="dim small">Best first, with the tier counted in.${hit.length>8?` ${hit.length-8} more fit, type a few more letters.`:''}</p>`:''}`:`<p>No item called “${esc(f.value)}”.</p>`;
+  box.querySelectorAll('[data-sb]').forEach(b=>b.onclick=()=>sbCard(b.dataset.sb,tiers,h))}}
 const sbMode=(h,on)=>`<nav class="mode" aria-label="Game mode"><a href="#${slug(h.name)}" ${on?'':'aria-current="page"'}>Normal mode</a><a href="#${slug(h.name)}-brawl" ${on?'aria-current="page"':''}>Street Brawl</a></nav>`;
 function sbLean(L){
  const g=L.verdict,side=g.replace(/^\w+ /,''),big=Math.abs(L.gun_over_spirit.worth)>=.3;
@@ -61,9 +71,9 @@ function sbHero(h){
  const know=fit.length+un.length+gem.length+trap.length?fold('Worth knowing',`<div class="two"><div>${group(`Better on ${name} than on other heroes`,'At least 1 point better than for the average hero.',fit)}${group(`Worse on ${name} than on other heroes`,'At least 1 point worse than for the average hero.',un)}</div><div>${group('Underrated','Clearly better than the usual pick, but taken less often than average.',gem)}${group('Overrated','Clearly worse than the usual pick, but taken more often than average.',trap)}</div></div>`):'',im=sbImbues(X);
  $('view').innerHTML=`<section class="band deep first"><div class="head slim">${face(h)}<div><h1>${name}</h1><p class="dim">Street Brawl, ${n0(X.games)} games by players of all skill levels, ${sbDays}</p>${sbMode(h,1)}</div></div>
  <div class="sb-first"><div>${sbPoints(h,X.points)}</div><p>${sbLean(X.lean)}</p></div></section>
- <section class="band"><div class="sb-head"><h2>Take the one that stands highest</h2>${sbSearch('Offered something? Find it')}</div><p class="dim small">Points of round win chance next to the usual pick of the same tier. Coloured where it is beyond luck. Tap an item for more.</p>${sbRanking(X.tiers)}</section>
+ <section class="band"><div class="sb-head"><h2>In a tier, take the one that stands highest</h2>${sbSearch('Offered something? Find it')}</div><div id="sbhits" role="status"></div><p class="dim small">${sbTiers(X.tiers)} Points of round win chance next to the usual pick of the same tier. Coloured where it is beyond luck. Tap an item for more.</p>${sbRanking(X.tiers)}</section>
  ${im?`<section class="band deep">${im}</section>`:''}
- <section class="band ${im?'':'deep'} folds">${know}${sbUsual(h,X.points)}${fold('What the numbers mean',`<p>An item’s number is how many points of round win chance it adds in each round you hold it, next to the pick ${name} players usually make from that tier. Great is +1.5 or more, Good +0.5 or more, Skip −0.5 or less. ± is the 95% range. “Enhanced” is what the enhanced version of an item adds, and “Over ${sbTier[0]}” what a typical item of a tier adds over one of the tier below, so you can add them up.</p><p>“Taken 2.0×” means twice as often as the average item of its tier. “Oracle+” is the same for the ${n0(X.strong_games)} of these games played by people we know to be Oracle or higher in ranked.</p><p>How the numbers are made, and how well they held up, is on the <a href="#brawl">Street Brawl page</a>.</p>`)}</section>`;
+ <section class="band ${im?'':'deep'} folds">${know}${sbUsual(h,X.points)}${fold('What the numbers mean',`<p>An item’s number is how many points of round win chance it adds in each round you hold it, next to the pick ${name} players usually make from that tier. Great is +1.5 or more, Good +0.5 or more, Skip −0.5 or less. ± is the 95% range. “Enhanced” is what the enhanced version of an item adds, and “over ${sbTier[0]}” what a typical item of a tier adds over one of the tier below, so you can add them up.</p><p>“Taken 2.0×” means twice as often as the average item of its tier. “Oracle+” is the same for the ${n0(X.strong_games)} of these games played by people we know to be Oracle or higher in ranked.</p><p>How the numbers are made, and how well they held up, is on the <a href="#brawl">Street Brawl page</a>.</p>`)}</section>`;
  sbDraw(X.tiers,h)}
 // Every hero in a row: what to level first, and the three best items of each tier. Faded: not clearly better than the usual pick.
 const sbFirst=(h,P)=>P?h.abilities.map((a,j)=>({a,n:P.best.levels.reduce((s,l)=>s+l[j],0)})).sort((x,y)=>y.n-x.n).slice(0,3).map(x=>`<span class="pic sp" title="${esc(abil(x.a).n)}">${abil(x.a).at?icon('spell',abil(x.a),abil(x.a).n):''}</span>`).join(''):'';
