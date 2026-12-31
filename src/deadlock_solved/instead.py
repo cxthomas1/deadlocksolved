@@ -176,7 +176,6 @@ def add(file: Path | None, built_at: int, heroes: list[dict]) -> None:
                 if not x or not s.get("path") or x["for"] != _key(s["path"]):
                     continue
                 shown = {r["item"] for k in ("situational", "counters") for r in s.get(k, [])}
-                shown |= {r["item"] for r in s.get("healing", {}).get("options", [])}
                 shown |= {r["item"] for r in s.get("longer", {}).get("early", [])}
                 found.append((s, {i: r for i, r in x["items"].items() if int(i) in shown}))
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:

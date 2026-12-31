@@ -299,8 +299,15 @@ Agreed with the owner on 31 December 2026: in a match there is no time to scroll
 hero page holds the whole build on one screen: the order in Lane, Mid and Late, the ability grid and
 the optional items. "Save JPG" draws only the order and the abilities.
 
-Also the owner's order for the page: the player builds stand above the build, the ability order comes before
-"Other ways to start", and inventories and notes are at the bottom ("About this build").
+Also the owner's order for the page: the player builds stand above the build, and inventories and notes
+are at the bottom ("About this build"). The sections "Item order in detail" and "Ability order" were
+taken out on 31 December 2026 (the owner's wish): the top of the page shows both. What only they
+warned of is in "About this build".
+
+**Little text, let the pictures talk** (the owner, 31 December 2026). An item, an arrow and an item or
+ability say most of it. Everything to read (why these items, all swaps, answers, notes) is folded shut
+under the build. Do not add sentences outside the folds. How many games a number rests on is in the
+title of its picture where it is not next to it.
 
 - The ability grid (icons, ● and the point costs, a row per ability) looks like the game. The owner
   likes it: keep it as it is, also in the JPG.
@@ -308,6 +315,8 @@ Also the owner's order for the page: the player builds stand above the build, th
   own art) are those of the owner's other Solved page (the owner's wish). The JPG reads the colours from the
   page's CSS.
 - `quick.js` only shows what the builds already hold. Swaps and answers that lean worse are left out.
+- **Lane healing says only "Buy it 1st or 2nd."** (the owner, 31 December 2026: any later and it does
+  not matter). No shares, win numbers or swap next to it; `lane.json` still holds them.
 - `lane.py` never changes a build. No other stage imports it, and `test_lane.py` checks this. If it
   fails or belongs to older builds, the page goes without it.
 - Healing items are found by what they do (`HEALS`, `LIFESTEAL`), tiers 1 and 2 only. How many

@@ -139,51 +139,33 @@ function home(){
  $('sort').value=sort;$('sort').onchange=()=>{sort=$('sort').value;draw()};draw();
 }
 
-const STAGE=[['Lane','until about 10:00'],['Mid game','10:00 to 20:00'],['Late game','20:00 on']];
 function stages(s){const out=[[],[],[]];s.path.forEach((p,i)=>{const k=p.time==null||p.total>s.typical_end?2:p.time<600?0:p.time<1200?1:2;out[Math.max(k,i&&out.findLastIndex(a=>a.length))].push(p)});return out}
 const names=a=>a.map(i=>esc(item(i).n)).join(' and ');
-function tile(p,t){
- const few=(p.reach_rate<.3?'optional, ':'')+pc(p.reach_rate)+(p.reach<.7?' buy it in games this long':' buy it'),out=[`<b>${n0(p.price)}</b> souls, ${p.time==null?'long games only':'by '+clock(p.time)}`,few];
- if(p.from.length)out.push(`built from ${names(p.from)}`);
- if(p.skips.length)out.push(`often built from ${names(p.skips)} first`);
- if(p.becomes.length)out.push(`most owners later turn it into ${p.becomes.map(b=>`${esc(item(b.item).n)} (${pc(b.share)})`).join(' or ')}`);
- if(p.imbue)out.push(`imbue <b>${esc(abil(p.imbue).n)}</b>`);
- if(!t&&p.effect.verdict=='clearly worse')out.push('<b>▼ does worse than its rivals:</b> fine to skip');
- return`<li class="tile ${item(p.item).s}"><div class="n">${pic(p.item)}<span>${esc(item(p.item).n)}</span></div>${out.map(x=>`<p>${x}</p>`).join('')}${p.sell.length?`<p class="sell">Slots full? Sell ${names(p.sell.map(x=>x.item))}</p>`:'<p></p>'}</li>`}
-
 // The grid of the game: a row per ability, a column per step.
 function abGrid(h,s){const st=s.abilities.steps,cells=[...Array(16).keys()].map(i=>st[i]),ids=h.abilities;
  return`<div class="ap"><span class="h corner"></span>${cells.map((x,i)=>`<span class="h">${i+1}</span>`).join('')}${ids.map(a=>`<b>${abil(a).at?icon('spell',abil(a)):''}${esc(abil(a).n)}</b>`+cells.map(x=>x&&x.ability==a?`<span class="${x.level?'on':'un'}" title="${x.level?'Upgrade '+x.level+', '+x.cost+' ability points':'Unlock'}${x.time==null?'':' around '+clock(x.time)}${x.n<100?'':`; ${pc(x.share)} of ${n0(x.n)} players with these levels do this`}">${x.level?x.cost:'●'}</span>`:'<span></span>').join('')).join('')}</div>`}
-function abilities(h,s){
- const A=s.abilities,st=A.steps,mf=A.maxed_first.filter(m=>m.share>=.05);
- const maxed=st.filter(x=>x.level==3).map(x=>abil(x.ability).n),seen=st.filter(x=>x.n>=100),low=seen.length?seen.reduce((a,b)=>a.share<b.share?a:b):null;
- return`<h2>Ability order</h2><p>Finish <b>${maxed.map(esc).join('</b>, then <b>')}</b>.${A.first_two_share!=null?` ${pc(A.first_two_share)} of players finish the same two first.`:''}</p>
- ${abGrid(h,s)}
- <p class="dim small" style="margin-top:8px">● unlocks the ability; numbers are the ability points an upgrade costs. Of ${n0(A.games)} games that spent all points, ${pc(A.exact)} follow this order exactly and ${pc(A.near)} are never more than one point away from it.${low&&low.share<.5?` Least settled is step ${st.indexOf(low)+1}, where ${pc(low.share)} do this${low.alternative?` and ${pc(low.alternative_share)} take ${esc(abil(low.alternative).n)}`:''}.`:''}</p>
- ${mf.length>1?`<table class="stack"><thead><tr><th>Finished first</th><th>Players</th><th>Win rate against the other choices</th></tr></thead><tbody>${mf.map(m=>`<tr><td><b>${esc(abil(m.ability).n)}</b></td><td>${pc(m.share)} (${n0(m.n)})</td><td>${full(m.effect)}</td></tr>`).join('')}</tbody></table>`:''}`}
+// The sections under the build are pictures; how sure and how many is in the title of each.
+const spell=a=>`<span class="pic sp">${abil(a).at?icon('spell',abil(a)):esc(abil(a).n[0])}</span>`;
+function imbues(s,from=''){const on=new Set(qAll(s).map(p=>String(p.item))),r=Object.entries(s.imbues).sort((a,b)=>on.has(b[0])-on.has(a[0]));if(!r.length)return'';
+ const row=([i,a])=>{const more=a.slice(1).filter(x=>x.share>=.1);return`<li class="${on.has(i)?'':'side'}" title="${n0(a[0].n/a[0].share)} buys">${pic(i)}<i>→</i>${spell(a[0].ability)}<p><b>${esc(item(i).n)}</b><span>${esc(abil(a[0].ability).n)} ${pc(a[0].share)}${more.map(x=>` · ${esc(abil(x.ability).n)} ${pc(x.share)}`).join('')}</span></p></li>`};
+ const a=r.filter(x=>on.has(x[0])),b=r.filter(x=>!on.has(x[0]));
+ return`<h2>Imbue targets${from}</h2>${a.length?`<ul class="flow">${a.map(row).join('')}</ul>`:''}${b.length?`<h3 class="dim">Not in this build</h3><ul class="flow">${b.map(row).join('')}</ul>`:''}`}
 
-function imbues(s,buys){const on=new Set(s.path.map(p=>String(p.item))),r=Object.entries(s.imbues);if(!r.length)return'<h2>Imbue targets</h2><p>Players of this build rarely buy items that need one.</p>';
- const row=([i,a])=>`<tr><td>${it(i)}</td><td><b>${esc(abil(a[0].ability).n)}</b> (${pc(a[0].share)} of ${n0(a[0].n/a[0].share)})</td><td class="dim">${a.slice(1).filter(x=>x.share>=.1).map(x=>`${esc(abil(x.ability).n)} ${pc(x.share)}`).join(', ')}</td></tr>`;
- const table=x=>`<table class="stack"><thead><tr><th>Item</th><th>Put it on</th><th>Instead</th></tr></thead><tbody>${x.map(row).join('')}</tbody></table>`,a=r.filter(x=>on.has(x[0])),b=r.filter(x=>!on.has(x[0]));
- return`<h2>Imbue targets</h2>${a.length?table(a):`<p>No item in this order needs one${buys.length?' before the long-game buys':''}.</p>`}${b.length?`<h3 style="margin-top:18px">If you buy one of these ${b.some(x=>buys.some(p=>p.item==x[0]))?'in a long game or instead':'instead'}</h3>${table(b)}`:''}`}
+function sales(s){
+ const a=qAll(s).flatMap((p,n)=>p.sell.map(x=>({...x,by:p,n:n+1})));if(!a.length)return'';
+ return`<h2>What to sell</h2><ul class="flow">${a.map(r=>`<li>${pic(r.item)}<i>→</i>${pic(r.by.item)}<p><b>Sell ${esc(item(r.item).n)}</b><span>for buy ${r.n}, ${esc(item(r.by.item).n)}${r.by.time==null?'':`, ${clock(r.by.time)}`}</span></p></li>`).join('')}</ul>`}
+const alsoSold=s=>s.sales.length?fold('Other items players sell',`<table class="stack"><thead><tr><th>Item</th><th>Owners who sell it</th><th>Around</th><th>Usually for</th></tr></thead><tbody>${s.sales.map(r=>`<tr><td>${it(r.item)}</td><td>${pc(r.share)} of ${n0(r.n)}</td><td>${clock(r.time)}</td><td>${r.for.length?list(r.for):'<span class="dim">no clear pattern</span>'}</td></tr>`).join('')}</tbody></table>`):'';
 
-function sales(s,buys){
- const a=s.path.flatMap(p=>p.sell.map(x=>({...x,by:p}))),b=s.sales,more=buys.some(p=>p.sell.length);
- const table=(x,row,h)=>`<table class="stack"><thead><tr>${h.map(t=>`<th>${t}</th>`).join('')}</tr></thead><tbody>${x.map(row).join('')}</tbody></table>`;
- return`<h2>What to sell</h2><p>Selling returns half the price. ${a.length?`${more?'Before the long-game buys':'With this order'} your slots fill up here:`:`${more?'Before the long-game buys, this order':'This order'} fits the slots most players have, so nothing has to go.`}</p>
- ${a.length?table(a,r=>`<tr><td>${it(r.item)}</td><td>${it(r.by.item)}, ${r.by.time==null?'in long games':'around '+clock(r.by.time)}</td><td>${r.share?`${pc(r.share)} of owners`:'hardly anyone'}${r.share<.2?' <span class="dim">(few do; if a slot is free, keep it)</span>':''}</td></tr>`,['Sell','To make room for','Who sells it']):''}
- ${b.length?`<h3 style="margin-top:18px">Other items that players sell</h3>${table(b,r=>`<tr><td>${it(r.item)}</td><td>${pc(r.share)} of ${n0(r.n)}</td><td>${clock(r.time)}</td><td>${r.for.length?list(r.for):'<span class="dim">no clear pattern</span>'}</td></tr>`,['Item','Owners who sell it','Around','Usually for'])}`:''}`}
+function openings(s){const o=s.openings.filter(o=>o.share>=.03||o.ours);if(!o.length)return'';
+ return`<h2>Ways to start</h2><p class="dim small">First two buys. The bar is points of win rate against all other starts.</p><ul class="flow">${o.map(o=>`<li class="${o.ours?'ours':''}" title="${o.items.map(i=>esc(item(i).n)).join(' and ')}: ${n0(o.n)} games">${o.items.map(pic).join('')}<p><b>${o.items.map(i=>esc(item(i).n)).join(' + ')}</b><span>${o.ours?'<b>This build</b> · ':''}${pc(o.share)} of players</span>${o.effect&&o.effect.verdict!='not enough data'?ci(o.effect,6):''}</p></li>`).join('')}</ul>`}
 
-function openings(s){const o=s.openings.filter(o=>o.share>=.03||o.ours);
- return`<h2>Other ways to start</h2><p>The first two items players buy, in either order, with how the lane and the game went compared with all other starts. Souls at 3:00 are held fixed, because players who are ahead can afford a dearer second item.</p><table class="stack"><thead><tr><th>Buy</th><th>Players</th><th>Souls at 9:00 vs other starts</th><th>Win rate vs other starts</th></tr></thead><tbody>${o.map(o=>`<tr><td>${o.items.map(i=>it(i)).join(' and ')} ${o.ours?'<span class="tag off">this order</span>':''}</td><td>${pc(o.share)} (${n0(o.n)})</td><td>${o.souls9&&o.souls9.verdict!='not enough data'?`<span class="v ${V[o.souls9.verdict][0]}">${sg(o.souls9.mean,0)}</span> <span class="dim small">(${sg(o.souls9.mean-1.96*o.souls9.sd,0)} to ${sg(o.souls9.mean+1.96*o.souls9.sd,0)})</span>`:verdict()}</td><td>${full(o.effect)}</td></tr>`).join('')}</tbody></table>`}
-
-const fold=(t,body)=>`<details ${matchMedia('(max-width:700px)').matches?'':'open'}><summary>${t}</summary>${body}</details>`;
-function situational(s,t,buys){
+const fold=(t,body)=>`<details><summary>${t}</summary>${body}</details>`;
+function situational(s,t){
  const r=s.situational,c=s.counters,by=i=>s.instead?`<br><span class="small">${qFor(s,i)}</span>`:'';
- return(r.length?fold('Swaps',`<p>Not in the order ${buys.length?'before the long-game buys':'above'}, but players of this build buy them often. ▼ means it does worse than its rivals at that price; ▲ that it does better, though fewer players buy it or it does not fit with the rest.${s.instead?' “Replace” names the buy that players with this item most clearly go without, once all have spent the same. Do one swap at a time: each is checked against the order as it is.':''}</p><table class="stack"><thead><tr><th>Item</th><th>Bought by</th><th>Around</th><th>Buying it then, against other buys at that price</th></tr></thead><tbody>${r.map(r=>`<tr><td>${it(r.item)}${by(r.item)}</td><td>${pc(r.rate)}</td><td>${r.time==null?'':clock(r.time)}</td><td>${full(r.effect,4,t)}</td></tr>`).join('')}</tbody></table>`):'')+
- (c.length?`<div style="margin-top:30px">${fold('Answers to enemy heroes',`<p>Items that become clearly more common when these heroes are on the other team, and how the purchase does in exactly those games. The win rates cover <b>all builds of this hero together</b>, since one build has too few such games. That players buy an answer does not mean it works.</p><table class="stack"><thead><tr><th>Item</th><th>Bought more against</th><th>In this build</th><th>All builds: win rate in those games, against other buys at that price</th></tr></thead><tbody>${c.map(r=>`<tr><td>${it(r.item)} ${r.in_path?'<span class="tag off">in this order</span>':by(r.item)}</td><td>${r.heroes.map(t=>`${esc(D.names[t.hero])} <span class="dim">(${t.lift.toFixed(1)}×)</span>`).join(', ')}</td><td>${pc(r.rate)}</td><td>${full(r.effect)}</td></tr>`).join('')}</tbody></table>`)}</div>`:'')}
+ return(r.length?fold('All swaps',`<p>Often bought with this build, but not in its order. Do one swap at a time.</p><table class="stack"><thead><tr><th>Item</th><th>Bought by</th><th>Around</th><th>Buying it then, against other buys at that price</th></tr></thead><tbody>${r.map(r=>`<tr><td>${it(r.item)}${by(r.item)}</td><td>${pc(r.rate)}</td><td>${r.time==null?'':clock(r.time)}</td><td>${full(r.effect,4,t)}</td></tr>`).join('')}</tbody></table>`):'')+
+ (c.length?`${fold('Answers to enemy heroes',`<p>Bought more against these heroes. Win rates are for all builds of this hero in those games.</p><table class="stack"><thead><tr><th>Item</th><th>Bought more against</th><th>In this build</th><th>All builds: win rate in those games, against other buys at that price</th></tr></thead><tbody>${c.map(r=>`<tr><td>${it(r.item)} ${r.in_path?'<span class="tag off">in this order</span>':by(r.item)}</td><td>${r.heroes.map(t=>`${esc(D.names[t.hero])} <span class="dim">(${t.lift.toFixed(1)}×)</span>`).join(', ')}</td><td>${pc(r.rate)}</td><td>${full(r.effect)}</td></tr>`).join('')}</tbody></table>`)}`:'')}
 
-function steps(s,t){return fold('Why these items, step by step',`<p>The win rate column answers one question: with these souls in hand at this moment, how does buying this item now compare with what similar players buy for the same price? For an item that everybody ends up owning, that is about buying it now rather than later, not about whether the item is good.${t?' These numbers come from all games of this hero, whatever the build.':''}</p>${legend}
+function steps(s,t){return fold('Why these items',`<p>Win rate: buying it now, against other buys at that price. For an item everybody ends up with, that is about timing, not about whether it is good.${t?' From all games of this hero.':''}</p>${legend}
  <table class="stack"><thead><tr><th>Item</th><th class="num">Total souls</th><th>Why here</th><th>Buying it now, against other buys at that price</th><th>Also considered</th></tr></thead><tbody>${s.path.map(p=>`<tr><td>${it(p.item)}</td><td class="num">${n0(p.total)}</td><td>${p.ahead_of?`${pc(p.ahead_share)} of players who own both buy it before ${esc(item(p.ahead_of).n)}`:t&&(p.similar<20||p.share<.1)?`${item(p.item).s==t&&p.reach_rate<.3?'Keeps this type ahead. ':''}${pc(p.reach_rate)} of these players who get this far own it`:`${pc(p.share)} of ${n0(p.similar)} players with nearly these items buy it soon`}${p.similar<100&&!t?' <span class="tag warn">few players</span>':''}</td><td>${full(p.effect,4,t)}</td><td class="dim">${p.alternatives.map(a=>`${esc(item(a.item).n)} ${pc(a.share)}`).join(', ')}</td></tr>`).join('')}</tbody></table>`)}
 
 const BADGE={high:['','High confidence'],medium:['warn','Medium confidence'],low:['warn','Low confidence'],'not enough data':['off','Not enough data']};
@@ -215,12 +197,10 @@ function picks(h,k){
  return`<nav class="pick" aria-label="Solved builds">${card(k===(filled(h)?'solved':h.recommended),'#'+slug(h.name),'','Solved','best supported')}${Object.keys(TYPE).filter(t=>h.types[t]).map(t=>{const x=h.types[t],tab=x.style!=null,s=tab?h.styles[x.style]:x;return card(k===(tab?x.style:t),tab?link(h,x.style):`#${slug(h.name)}-${t}`,TYPE[t][0],TYPE[t][1],tab&&x.style==h.recommended?'same as Solved':`${pc(mix(s).find(m=>m.t==t).v)} ${t} items`)}).join('')}</nav>`}
 function head(h,k,s,name,text){
  const order=h.styles.map((x,i)=>i).sort((a,b)=>(b==h.recommended)-(a==h.recommended)||a-b);
- const cards=h.styles.length>1?`<p class="dim small" style="margin-bottom:6px">How players build ${esc(h.name)}</p><nav class="styles" aria-label="Builds">${order.map(i=>{const x=h.styles[i],e=eff(x);return`<a class="style" href="${link(h,i)}" ${i==k?'aria-current="page"':''}><h3>${esc(x.name)} ${i==h.recommended&&start(h)?'<span class="tag">start here</span>':''}${i?'':'<span class="tag off">most played</span>'}</h3><p class="dim small">${names(x.signature).replaceAll(' and ',', ')}</p><p class="small">${pc(x.share)} of games (${n0(x.games)})${e&&e.verdict!='not enough data'?`, ${e.verdict=='checks disagree'?'⇄ checks disagree':`${sg(e.mean)} points vs the most played (${range(e)})`}`:''}</p></a>`}).join('')}</nav>`:'';
- const top=`<section class="band deep first"><div class="head slim">${face(h)}<div><h1>${esc(h.name)}${thin(h)}</h1><p class="dim" style="margin:6px 0 0">${n0(h.games)} games by ${n0(h.accounts)} players, ${day(h.first)} to ${day(h.last)}</p></div></div>${picks(h,k)}${cards}${text?`<p class="q-why">${text}</p>`:''}${quick(h,s,name)}`;
+ const cards=h.styles.length>1?`<p class="dim small" style="margin-bottom:6px">How players build ${esc(h.name)}. The bar is points of win rate against the most played build.</p><nav class="styles" aria-label="Builds">${order.map(i=>{const x=h.styles[i],e=eff(x);return`<a class="style" href="${link(h,i)}" ${i==k?'aria-current="page"':''}><h3>${esc(x.name)} ${i==h.recommended&&start(h)?'<span class="tag">start here</span>':''}${i?'':'<span class="tag off">most played</span>'}</h3><p class="dim small">${names(x.signature).replaceAll(' and ',', ')}</p><p class="small">${pc(x.share)} of games (${n0(x.games)})${e&&e.verdict!='not enough data'?e.verdict=='checks disagree'?' · ⇄ checks disagree':` ${ci(e)}`:''}</p></a>`}).join('')}</nav>`:'';
+ const top=`<section class="band deep first"><div class="head slim">${face(h)}<div><h1>${esc(h.name)}${thin(h)}</h1><p class="dim" style="margin:6px 0 0">${n0(h.games)} games by ${n0(h.accounts)} players, ${day(h.first)} to ${day(h.last)}</p></div></div>${picks(h,k)}${cards}${text?`<p class="q-why">${text}</p>`:''}${quick(h,s,name,typeof k=='number'&&s.path?badge(s):'')}`;
  return top}
 // `x`: how the order goes on in a long game. That is the end of the late game, not a stage of its own.
-const route_=(s,t,x)=>stages(s).map((a,i)=>{const more=i==2?x:NONE;return a.length||more.cards||more.foot?`<div class="stage"><h3>${STAGE[i][0]} <span class="dim small">${STAGE[i][1]}${i==2?`, a typical game ends at about ${n0(s.typical_end)} souls${more.to||''}`:''}</span></h3><ol class="path">${a.map(p=>tile(p,t)).join('')}${more.cards}</ol>${more.foot}</div>`:''}).join('');
-const KEY=`<div class="key"><span><i class="weapon"></i>Weapon</span><span><i class="vitality"></i>Vitality</span><span><i class="spirit"></i>Spirit</span><span>Times are when a median player has earned the souls.</span></div>`;
 const SLOTS='<p class="dim small">You start with 9 slots. Three more open as your team destroys enemy Walkers, and the order only uses a slot once most similar players have it. Your four active-item keys are never exceeded.</p>';
 // What a typed build is made from, and how it differs from the hero's own tabs.
 function from_(h,s,t,low){
@@ -233,63 +213,55 @@ function from_(h,s,t,low){
 // last cards of the late game, the inventory after them, and what to know about them. The sections
 // further down are about the order before it, and say so with what it buys.
 const safely=f=>{try{return f()}catch(e){console.error(e);return''}};
-const NONE={cards:'',foot:'',held:'',note:'',buys:[]},luxury=(h,s,low)=>safely(()=>{
+const NONE={held:'',note:'',buys:[]},luxury=(h,s,low)=>safely(()=>{
  const L=s.longer;if(!L)return NONE;
  const P=L.path,top=n0(D.long.top),stop=s.path[s.path.length-1].total,end=P.length?P[P.length-1].total:stop;
  const all=`all ${esc(h.name)} games${low&&L.went_on?` that went on with ${low} items`:''}`,got=L.reach==null?'':` ${pc(L.reach)} of the games of this build reach the last level.`;
  // Say the same about an item as the Swaps on this page do.
  const bad=p=>{const r=s.situational.find(r=>r.item==p.item);return r?r.effect.verdict=='clearly worse':p.worse};
  const and=a=>a.length>1?`${a.slice(0,-1).join(', ')} and ${a[a.length-1]}`:a[0],say=a=>and(a.map(x=>`${it(x.item)} (${pc(x.rate)})`)),them=(a,one,many)=>a.length>1?many:one;
- const card=p=>`<li class="tile ${item(p.item).s}"><div class="n">${pic(p.item)}<span>${esc(item(p.item).n)}</span></div><p><b>${n0(p.price)}</b> souls${p.time==null?'':`, by ${clock(p.time)}`}</p><p><b>long game:</b> ${p.rate<.3?'optional, ':''}${pc(p.rate)} of ${n0(p.games)} buy it in games this long${p.asked?` (${pc(p.asked.rate)} of ${n0(p.asked.games)}&nbsp;*)`:p.others?'&nbsp;*':''}</p>${p.from.length?`<p>built from ${names(p.from)}</p>`:''}${p.imbue?`<p>imbue <b>${esc(abil(p.imbue).n)}</b></p>`:''}${p.becomes.length?`<p>most owners later turn it into ${p.becomes.map(b=>`${esc(item(b.item).n)} (${pc(b.share)})`).join(' or ')}</p>`:''}${p.early?`<p><b>Usually bought earlier:</b> around ${n0(p.early.usual)} souls. Of ${n0(p.early.without)} players without it this late, ${p.early.later?`only ${n0(p.early.later)}`:'none'} still bought it</p>`:''}${bad(p)?'<p><b>▼ does worse than its rivals:</b> fine to skip</p>':''}${p.sell.length?`<p class="sell">Sell ${names(p.sell.map(x=>x.item))}</p>`:'<p></p>'}</li>`;
- if(!P.length)return{...NONE,foot:`<p class="dim small" style="margin:10px 0 0">${end<D.long.top?`Past ${n0(end)} souls the shop has nothing left that fits. The last level takes ${top}`:`This order already goes on to the last level at ${top} souls${L.reach==null?'':`, which ${pc(L.reach)} of the games of this build reach`}`}.</p>`};
+ if(!P.length)return{...NONE,note:`<p class="dim small" style="margin:10px 0 0">${end<D.long.top?`Past ${n0(end)} souls the shop has nothing left that fits. The last level takes ${top}`:`This order already goes on to the last level at ${top} souls${L.reach==null?'':`, which ${pc(L.reach)} of the games of this build reach`}`}.</p>`};
  const now=P.filter(p=>(s.left_out||[]).some(x=>x.item==p.item)).map(p=>it(p.item)),lead=P.filter(p=>p.for_type).flatMap(p=>p.sell.map(x=>it(x.item)));
  const more=L.also.filter(x=>x.fits&&!bad(x)).slice(0,4),worse=L.also.filter(x=>x.fits&&bad(x)).slice(0,3),off=L.also.filter(x=>!x.fits).slice(0,3);
  const notes=[now.length?`The order before the long-game buys leaves out ${and(now)}. This late ${them(now,'it fits','they fit')} in, and ${low} stays clearly ahead.`:'',
+  ...P.filter(p=>p.early).map(p=>`${it(p.item)} is usually bought earlier, around ${n0(p.early.usual)} souls. Of ${n0(p.early.without)} players without it this late, ${p.early.later?`only ${n0(p.early.later)}`:'none'} still bought it.`),
+  P.some(bad)?`${and(P.filter(bad).map(p=>it(p.item)))} ${them(P.filter(bad),'does','do')} worse than other buys at that price, so fine to skip.`:'',
   (L.early||[]).map(x=>`${it(x.item)} is not among them: ${pc(x.rate)} of players buy it, usually around ${n0(x.usual)} souls, but of the ${n0(x.without)} who got this far without it ${x.later?`only ${n0(x.later)}`:'none'} still did.`).join(' '),
   lead.length?`A long game also sells ${and(lead)} so that ${low} stays clearly ahead.`:'',
-  'Apart from the item order, the sections above are about the order before the long-game buys.'].filter(Boolean).join(' ');
+  ].filter(Boolean).join(' ');
  const others=[more.length?`many also hold ${say(more)}.`:'',worse.length?(more.length?`Common too, but worse than other buys at that price: ${say(worse)}.`:`many also hold ${say(worse)}, but ${them(worse,'it does','they do')} worse than other buys at that price.`):'',
   off.length?`${more.length||worse.length?'Most':'most'} hold ${say(off)} as well, but with ${them(off,'it','any of those')} ${low} would no longer be clearly ahead.`:''].filter(Boolean).join(' ');
- return{to:`, this order goes on to ${end<D.long.top?`${n0(end)}, when the shop has nothing left that fits. The last level takes ${top}`:`the last level at ${top}`}`,cards:P.map(card).join(''),foot:P.some(p=>p.others||p.asked)?`<p class="dim small" style="margin:10px 0 0">* Counted on ${all}. They help where too few games of this build get that far.${L.short?' Where even those are too few, the ones that got furthest count.':''}</p>`:'',
+ return{
   held:`<p class="late" style="margin:12px 0 0"><b>Inventory with the long-game buys, at ${n0(end)} souls (${L.final.length} of 12 slots):</b> ${list(L.final)}</p>`,
   note:`<div class="note late"><p><b>The long-game buys</b> ${stop<(low==null?.95:.9)*s.typical_end?'start early here, before a typical game ends':'are for games that keep going'}.${got} Players differ a lot this late, so see them as one sensible way to go on, not as a must. ${notes}</p>${others?`<p>Of the ${n0(L.games)} games ${L.others?'counted here':'of this build'} that ${L.level<D.long.top?`got furthest (to ${n0(L.level)} souls or more)`:'reach the last level'}, ${others}</p>`:''}</div>`,buys:P}})||NONE;
 // The first inventory is the one before the long-game buys, where there is any.
 const until=(short,x)=>x.held?'Inventory before the long-game buys':short?'Inventory at this point':'Inventory at the end';
+const under=(two,one='')=>{const a=two.filter(Boolean);return a.length||one?`<section class="band">${a.length?`<div class="two">${a.map(x=>`<div>${x}</div>`).join('')}</div>`:''}${one?`<div class="starts">${one}</div>`:''}</section>`:''};
 function typed(h,t){
  const s=h.types[t],any=t=='solved',name=any?'':TYPE[t][1],low=name.toLowerCase(),x=luxury(h,s,low),stop=s.path[s.path.length-1].total,short=stop<.9*s.typical_end;
- const parts=mix(s).filter(x=>x.v>0).sort((a,b)=>b.v-a.v),all=x=>x=='hero'?`<p class="dim small">Taken from all ${esc(h.name)} games.</p>`:'',more=s.situational.filter(x=>any||item(x.item).s==TYPE[t][0]).slice(0,4);
- $('view').innerHTML=head(h,t,s,any?'Solved':name,`The best-supported ${any?'':low+' '}build for ${esc(h.name)}, ${from_(h,s,t,low)}${any?'':' We show no win rate for it, and <a href="#method">How it works</a> says why.'}`)+`</section>
- <section class="band"><h2>Item order in detail</h2>${KEY}${route_(s,1,x)}
-${short?`<p style="margin:12px 0 0">A typical game goes on to about ${n0(s.typical_end)} souls. Past ${n0(stop)}, players go separate ways.${more.length?` Good next buys: ${more.map(x=>it(x.item)).join(', ')}.`:''}</p>`:''}
-</section>
- <section class="band deep"><div class="two"><div>${abilities(h,s)}${all(s.abilities_from)}</div><div>${imbues(s,x.buys)}${Object.keys(s.imbues).length?all(s.imbues_from):''}</div></div></section>
- <section class="band">${sales(s,x.buys)}</section>
- <section class="band deep">${steps(s,any?'any':TYPE[t][0])}</section>
- <section class="band">${situational(s,1,x.buys)}</section>
- <section class="band deep"><h2>About this build</h2>
+ const parts=mix(s).filter(x=>x.v>0).sort((a,b)=>b.v-a.v),all=x=>x=='hero'?` <span class="dim small">all ${esc(h.name)} games</span>`:'',more=s.situational.filter(x=>any||item(x.item).s==TYPE[t][0]).slice(0,4);
+ $('view').innerHTML=head(h,t,s,any?'Solved':name,`From ${n0(s.games)} ${s.games==1?'game':'games'} by ${n0(s.accounts)} ${s.accounts==1?'player':'players'}${s.added?`, and the ${n0(s.added)} closest others`:''}.${short&&!x.buys.length?` Past ${n0(stop)} souls, players go separate ways.`:''}`)+`</section>
+ ${under([imbues(s,all(s.imbues_from)),sales(s)])}
+ <section class="band deep folds">${steps(s,any?'any':TYPE[t][0])}${situational(s,1)}${alsoSold(s)}${fold('About this build',`
+ <p>The best-supported ${any?'':low+' '}build for ${esc(h.name)}, ${from_(h,s,t,low)}${any?'':' It has no win rate, and <a href="#method">How it works</a> says why.'}</p>
  <p style="margin:20px 0 0"><b>${until(short,x)} (${s.final.length} of 12 slots):</b> ${list(s.final)}</p>${x.held}
+${short?`<p style="margin:12px 0 0">A typical game goes on to about ${n0(s.typical_end)} souls. Past ${n0(stop)}, players go separate ways.${more.length?` Good next buys: ${more.map(x=>it(x.item)).join(', ')}.`:''}</p>`:''}
  <div class="note"><p><b>Where the souls are ${short?`at ${n0(stop)}`:'when a typical game ends'}</b></p><div class="mix" aria-hidden="true">${parts.map(x=>`<i class="${x.k}" style="flex:${x.v}"></i>`).join('')}</div><p class="key" style="font-size:16px">${parts.map(x=>`<span><i class="${x.k}"></i>${x.n} ${pc(x.v)}</span>`).join('')}</p>
- <p>${s.leads_from?`${name} is the biggest part from ${n0(s.leads_from)} souls on. `:''}${s.left_out.length?`These players often buy ${s.left_out.map(x=>`${it(x.item)} (${pc(x.rate)})`).join(', ')} too. ${x.held?'Before the long-game buys, this order':'This order'} goes without, because with ${s.left_out.length>1?'any of those':'it'} on top ${low} would no longer be clearly ahead.`:''}</p>${SLOTS}</div>${x.note}</section>`;
+ <p>${s.leads_from?`${name} is the biggest part from ${n0(s.leads_from)} souls on. `:''}${s.left_out.length?`These players often buy ${s.left_out.map(x=>`${it(x.item)} (${pc(x.rate)})`).join(', ')} too. ${x.held?'Before the long-game buys, this order':'This order'} goes without, because with ${s.left_out.length>1?'any of those':'it'} on top ${low} would no longer be clearly ahead.`:''}</p>${SLOTS}</div>${x.note}`)}</section>`;
  quickSave(h,s,any?'Solved':name);
 }
 function hero(h,k){
- const s=h.styles[k],al=s.alike,top=head(h,k,s,s.name,s.path?`${why(h,k)}${al?` From about ${Math.round(al.from/60)} minutes on it holds mostly the same items as ${esc(h.styles[al.style].name)}.`:''}`:'');
+ const s=h.styles[k],al=s.alike,stop=s.path?s.path[s.path.length-1].total:0,top=head(h,k,s,s.name,s.path&&stop<.95*s.typical_end&&!(s.longer&&s.longer.path.length)?`Not enough data past ${n0(stop)} souls: players go separate ways.`:'');
  if(!s.path){$('view').innerHTML=top+`</section><section class="band"><h2>Not enough data</h2><p>Only ${n0(s.games)} games of this build were played in this window. That is too few for a build we would stand behind.</p></section>`;return}
- const fin=s.final,u=s.support,x=luxury(h,s),stop=s.path[s.path.length-1].total;
+ const fin=s.final,u=s.support,x=luxury(h,s);
  $('view').innerHTML=top+`</section>
- <section class="band"><h2>Item order in detail</h2>${KEY}
- ${route_(s,0,x)}
-${stop<.95*s.typical_end?`<p style="margin:12px 0 0"><b>Not enough data for ${x.held?'clear picks that late':'the rest'}.</b> A typical game goes on to about ${n0(s.typical_end)} souls, but past ${n0(stop)} players of this build go separate ways and no next item is common enough to recommend. ${x.held?'Follow the long-game buys if you still want an order, or pick':'Pick'} from Swaps below.</p>`:''}
-</section>
- <section class="band deep"><div class="two"><div>${abilities(h,s)}</div><div>${imbues(s,x.buys)}</div></div></section>
- <section class="band">${openings(s)}</section>
- <section class="band deep">${sales(s,x.buys)}</section>
- <section class="band">${steps(s)}</section>
- <section class="band deep">${situational(s,0,x.buys)}</section>
- <section class="band"><h2>About this build</h2>
+ ${under([imbues(s),sales(s)],openings(s))}
+ <section class="band deep folds">${steps(s)}${situational(s,0)}${alsoSold(s)}${fold('About this build',`
+ <p>${why(h,k)}${al?` From about ${Math.round(al.from/60)} minutes on it holds mostly the same items as ${esc(h.styles[al.style].name)}.`:''}</p>
  <p style="margin:20px 0 0"><b>${until(stop<.95*s.typical_end,x)} (${fin.length} of 12 slots):</b> ${list(fin)}</p>${x.held}
+${stop<.95*s.typical_end?`<p style="margin:12px 0 0"><b>Not enough data for ${x.held?'clear picks that late':'the rest'}.</b> A typical game goes on to about ${n0(s.typical_end)} souls, but past ${n0(stop)} players of this build go separate ways and no next item is common enough to recommend. ${x.held?'Follow the long-game buys if you still want an order, or pick':'Pick'} from Swaps.</p>`:''}
  <div class="note"><p>${badge(s)} Up to the typical end, half of these steps rest on at least ${n0(u.similar)} players with nearly the same items. The thinnest one, ${esc(item(u.least_item).n)}, rests on ${n0(u.least_similar)}.${u.pair_items.length==2?` Do the items go together? The two that go together least, ${names(u.pair_items)}, were owned together in ${n0(u.pair)} games, ${u.pair_lift.toFixed(1)} times what chance would give.`:''}</p>
- ${SLOTS}</div>${x.note}</section>`;
+ ${SLOTS}</div>${x.note}`)}</section>`;
  quickSave(h,s,s.name);
 }
 
