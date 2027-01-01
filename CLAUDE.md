@@ -229,8 +229,11 @@ The owner's wish of 31 December 2026: an optional item must name the buy it take
   lack more often than those without? It must be bought at about the same time, and `economy.walk`
   must allow the order with the swap. Of the buys they clearly skip, one of the same price wins.
 - Tried on the last 20% of games: 96% of the swaps found in the first 80% still held.
-- Where players clearly skip nothing the page says "an extra buy". Going by price alone was tried
-  and dropped: only 29% of those held.
+- **No "extra buy"** (the owner, 31 December 2026: too vague). Where nothing at about the same time is
+  clearly skipped, a later buy often is (`later`): players buy the item early and go without the other
+  one. It must be of a similar price and leave every other price as it was. Judged on the first 80% of
+  games, 93% of 129 held in the last 20%. Else the page says after which buy the item usually comes.
+- Going by price alone was tried and dropped: only 29% of those swaps held.
 - The order it checks is the one on the page, **with the long-game buys** that `timing` left in. Before,
   145 of 1,646 swaps broke a later buy. So run `instead` again after `long` or `timing`, else the
   page leaves the swaps out and the log says so.
@@ -338,16 +341,28 @@ title of its picture where it is not next to it.
   own art) are those of the owner's other Solved page (the owner's wish). The JPG reads the colours from the
   page's CSS.
 - `quick.js` only shows what the builds already hold. Swaps and answers that lean worse are left out,
-  also an answer to a hero that this build rates worse. "Good swaps" are only those that win more;
-  the ones too close to call are called common.
+  also an answer to a hero that this build rates worse. Only swaps that win more say "wins more"; the
+  ones too close to call say "about as good".
 - A long-game buy that is worse than others at its price says "fine to skip", also in the JPG (`qSkip`).
+- **Optional items stand by part of the game** (Lane, Mid, Late), as in the owner's old Lock Solved app:
+  each with what it is for ("vs healers"), its price, and the buy it replaces or comes after. At most
+  one answer to each threat and about five items, plus lane healing. One at a time.
+- **The whole box fits on one screen** for most heroes (41 of 44 at 1600x950): a narrow list beside the
+  build, and tiles of 82 px so that Lane and Mid share a row. A full-width strip under the build and a
+  list of two columns were tried: far fewer heroes fit. The name of the replaced item is only on phones
+  and in the title of its picture.
+- The reasons (`QWHY` in `quick.js`) are written by hand, by item name and **without numbers**, since the
+  page renews itself after patches. A new item shows no reason until one is written. Look at them when a
+  patch reworks an item.
 - **Lane healing is an emergency buy** (the owner, 31 December 2026): you lost the first wave badly and
   must heal, so you buy one now, and the normal build comes after it. It replaces nothing, and it is
-  shown even if it is a weak buy for this build otherwise. Any later than 1st or 2nd it does not
-  matter. No shares, win numbers or swap next to it; `lane.json` still holds them.
+  shown even if it is a weak buy for this build otherwise. One or two items, those the build has anyway
+  first, and **no sentence** about when to buy it (the owner took it out). No shares, win numbers or swap
+  next to it; `lane.json` still holds them.
 - `lane.py` never changes a build. No other stage imports it, and `test_lane.py` checks this. If it
   fails or belongs to older builds, the page goes without it.
-- Healing items are found by what they do (`HEALS`, `LIFESTEAL`), tiers 1 and 2 only. How many
+- Healing items are found by what they do (`HEALS`, `LIFESTEAL`), tier 1 only: a quick buy for 800
+  souls, so no Bullet or Spirit Lifesteal (the owner, 31 December 2026). How many
   players of a hero buy one by 10:00 comes from `item-stats`, for all builds of the hero together.
 - Shown are the two most bought ones that the order lacks. One whose buyers clearly win less must be
   bought by 10%. If nothing reaches 3%, the most bought one is shown and called rare.

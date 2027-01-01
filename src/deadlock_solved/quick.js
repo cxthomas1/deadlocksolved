@@ -17,46 +17,113 @@ const qMaxed=s=>s.abilities.steps.filter(x=>x.level==3).map(x=>x.ability);
 const qPrice=p=>(p.from.length?'+':'')+n0(p.price);  // an upgrade costs what is left to pay
 // Which ability an item is imbued on: its picture and name, on the item itself.
 const qImbue=(a,all=[])=>`<span class="q-im" title="Imbue: ${(all.length?all.filter(x=>x.share>=.1||x.ability==a).map(x=>`${esc(abil(x.ability).n)} ${pc(x.share)}`):[esc(abil(a).n)]).join(', ')}">${abil(a).at?icon('spell',abil(a),abil(a).n):''}${esc(abil(a).n)}</span>`;
-const qTile=s=>({p,n,to})=>`<li class="${item(p.item).s}${to?' gone':''}"><i>${n}</i>${pic(p.item)}<b>${esc(item(p.item).n)}</b><span>${qPrice(p)}${to&&!to.sold?`, into ${to.n}`:''}</span>${p.imbue?qImbue(p.imbue,s.imbues[p.item]):''}${to&&to.sold?`<span class="out">${qGone(to)}</span>`:''}${qSkip(s,p)?'<span class="out">fine to skip</span>':''}</li>`;
+const qTile=s=>({p,n,to})=>`<li class="${item(p.item).s}${to?' gone':''}"><i>${n}</i>${pic(p.item)}<b>${esc(item(p.item).n)}</b><span>${qPrice(p)}${to&&!to.sold?`, into&nbsp;${to.n}`:''}</span>${p.imbue?qImbue(p.imbue,s.imbues[p.item]):''}${to&&to.sold?`<span class="out">${qGone(to)}</span>`:''}${qSkip(s,p)?'<span class="out">fine to skip</span>':''}</li>`;
 // Which buy an optional item takes the place of, and what that costs. Without `instead`: nothing.
 // An emergency buy on top of the build: it replaces nothing and is of no use later (the owner's rule).
-const HEAL='Lost the first wave badly? Buy one now, then carry on with the build.',EARLY='Only to heal in lane, on top of the build';
+const EARLY='Only to heal in lane, on top of the build';
 const qRated=(s,i)=>{const r=s.situational.find(r=>r.item==i);return r&&r.effect?r.effect.verdict:''};
-// Also what is a weak buy for this build otherwise: it is for the moment you need it.
-const qHealOpts=s=>s.healing?s.healing.options:[];
+// Also what is a weak buy for this build otherwise: it is for the moment you need it. Two items at
+// most, and those that the build has anyway come first (the owner's rule).
+const qHealOwn=s=>s.healing?s.healing.own.slice(0,2):[],qHealOpts=s=>s.healing?s.healing.options.slice(0,2-qHealOwn(s).length):[];
 // A long-game buy that is worse than others at its price. The same rule as in the notes of the page.
 const qSkip=(s,p)=>!s.path.includes(p)&&(qRated(s,p.item)?qRated(s,p.item)=='clearly worse':p.worse);
 const qHeals=(s,i)=>qHealOpts(s).some(r=>r.item==i),qSouls=x=>(x>0?'+':'−')+n0(Math.abs(x));
-const qCost=(s,i)=>{const r=(s.instead||{})[i];return!r||qHeals(s,i)?'':[r.costs?`${qSouls(r.costs)} now`:'',r.then==null?'':`${qSouls(r.more)} at buy ${r.then+1}`].filter(Boolean).join(', ')};
+// What an optional item is for, in a few words. By name and without numbers, which patches change; an
+// item that is not here shows no reason. Look at it again when a patch reworks an item.
+const QWHY={};for(const l of `vs healers: Healbane
+vs healers and tanks: Decay, Toxic Bullets, Crippling Headshot
+vs gun heroes: Metal Skin, Plated Armor, Bullet Resilience, Juggernaut, Suppressor, Rusted Barrel, Battle Vest
+vs fast shooters: Return Fire
+vs gun burst: Weapon Shielding
+vs one strong gun hero: Disarming Hex
+vs gun heroes in close fights: Warp Stone
+vs spirit heroes: Spirit Resilience, Silencer, Fury Trance, Enchanter's Emblem
+vs one spirit hero: Spirit Sap
+vs spirit burst: Spirit Shielding
+vs big spirit hits: Spellbreaker
+vs steady spirit damage: Witchmail
+vs melee heroes: Rebuttal
+vs burst: Cheat Death, Ethereal Shift, Grit
+vs poke: Fortitude, Healing Rite
+vs stuns and silences: Indomitable, Reactive Barrier, Unstoppable
+vs long stuns and slows: Debuff Reducer
+vs slows: Enduring Speed
+vs burns, slows and hexes: Dispel Magic, Divine Barrier
+vs one key ability: Counterspell
+vs ability-heavy heroes: Silence Wave, Restorative Locket
+vs heroes that fly: Knockdown, Phantom Strike
+vs heroes that dash away: Slowing Hex, Capacitor
+vs heroes that run: Mystic Slow, Slowing Bullets, Weighted Shots, Cold Front
+vs one strong hero: Focus Lens, Inhibitor, Cursed Relic
+vs tanks: Armor Piercer, Siphon Bullets, Scourge, Tankbuster
+vs bullet resist: Weakening Headshot, Hunter's Aura
+vs grouped enemies: Arctic Blast, Vortex Web, Alchemical Fire, Ricochet, Split Shot, Tesla Bullets, Mystic Reverb
+vs lone enemies: Shadow Weave, Stalker
+with gun-heavy allies: Bullet Resist Shredder
+with spirit-heavy allies: Mystic Vulnerability, Spirit Shredder, Spirit Rend
+for allies: Rescue Beam, Guardian Ward, Healing Tempo, Heroic Aura
+for team fights: Healing Nova, Diviner's Kevlar, Lightning Scroll
+for long fights: Leech, Infuser, Escalating Exposure, Escalating Resilience, Berserker, Torment Pulse, Spirit Burn
+for short fights: Blood Tribute, Vampiric Burst, Burst Fire
+for fights at low health: Frenzy
+for going in first: Colossus
+for stronger healing: Healing Booster
+for staying healthy: Extra Regen, Restorative Shot, Melee Lifesteal, Mystic Regeneration, Bullet Lifesteal, Spirit Lifesteal, Radiant Regeneration
+for more health: Extra Health
+for moving around: Veil Walker, Magic Carpet, Majestic Leap, Fleetfoot, Sprint Boots, Kinetic Dash, Trophy Collector
+for more stamina: Extra Stamina, Stamina Mastery
+for more ability power: Extra Spirit, Improved Spirit, Boundless Spirit, Arcane Surge, Mystic Burst, Spiritual Overflow
+for more ability range: Mystic Expansion, Greater Expansion
+for longer abilities: Duration Extender, Superior Duration
+for more casts: Compress Cooldown, Superior Cooldown, Transcendent Cooldown, Extra Charge, Rapid Recharge, Recharging Rush, Echo Shard, Refresher
+for melee: Lifestrike, Melee Charge, Crushing Fists, Spirit Strike, Spirit Snatch
+for close range: Close Quarters, Point Blank
+for long range: Long Range, Sharpshooter
+for headshots: Headshot Booster, Headhunter
+for more gun damage: High-Velocity Rounds, Hollow Point, Opening Rounds, Lucky Shot, Express Shot, Mystic Shot, Intensifying Magazine
+for faster shooting: Rapid Rounds, Swift Striker, Active Reload
+for casting and shooting: Quicksilver Reload, Surge of Power, Mercurial Magnum, Spellslinger, Ballistic Enchantment
+for more ammo: Extended Magazine, Titanic Magazine
+for troopers and camps: Monster Rounds, Cultist Sacrifice
+when already ahead: Glass Cannon`.split('\n')){const[w,n]=l.split(': ');for(const x of n.split(', '))QWHY[x]=w}
+const qWhy=i=>QWHY[item(i).n]||'';
+// What `instead` found: the buy an item replaces, for some a later one, else only after which buy it comes.
+const qIn=(s,i)=>(s.instead||{})[i],qAfter=r=>!r||r.after==null?'':r.after?`after buy ${r.after}`:'first';
+const qThen=r=>r&&r.then!=null?`${qSouls(r.more)} at buy ${r.then+1}`:'';
 // In words, for the tables.
-const qFor=(s,i)=>{if(qHeals(s,i))return EARLY;const n=qAll(s).findIndex(p=>p.item==i);if(n>=0)return`Buy ${n+1}, in a long game`;const r=(s.instead||{})[i],c=qCost(s,i);return r?`<b>Replaces buy ${r.buy+1}, ${esc(item(s.path[r.buy].item).n)}</b>${c?` (${c})`:''}`:s.instead?'Extra buy':''};
-// In pictures: the item, an arrow, and the buy it replaces with its number.
-const qOpt=(s,i,text)=>{const r=qHeals(s,i)?null:(s.instead||{})[i],o=r&&s.path[r.buy].item,c=qCost(s,i);
- return`<li>${pic(i)}${r?`<i>→</i><span class="q-old">${pic(o)}<u>${r.buy+1}</u></span>`:''}<p><b>${esc(item(i).n)}</b>${r?`<span>for <b>${esc(item(o).n)}</b></span>`:s.instead&&!qHeals(s,i)?'<span>extra buy</span>':''}${text||c?`<span>${[text,c].filter(Boolean).join(' · ')}</span>`:''}${s.imbues[i]?qImbue(s.imbues[i][0].ability,s.imbues[i]):''}</p></li>`};
-function qHealing(h,s){
- const x=s.healing,o=qHealOpts(s);if(!x||!x.own.length&&!o.length)return'';
- return`<section><h3>Lane healing</h3>${o.length?`<p>${HEAL}</p>`:''}<ul>${x.own.map(n=>`<li>${pic(s.path[n].item)}<p><b>${esc(item(s.path[n].item).n)}</b><span>in this build, buy ${n+1}</span></p></li>`).join('')}${o.map(r=>qOpt(s,r.item,'')).join('')}</ul></section>`}
-// What long games would add far later than players really buy it.
-function qEarly(s,used){
- const a=(s.longer&&s.longer.early||[]).filter(x=>!used.has(x.item));a.forEach(x=>used.add(x.item));
- return a.length?`<section><h3>Early or not at all</h3><ul>${a.map(x=>qOpt(s,x.item,`by ${qK(x.usual)} souls`)).join('')}</ul></section>`:''}
+const qFor=(s,i)=>{if(qHeals(s,i))return EARLY;const n=qAll(s).findIndex(p=>p.item==i);if(n>=0)return`Buy ${n+1}, in a long game`;
+ const r=qIn(s,i);if(!r)return'';const w=qAfter(r),W=w&&w[0].toUpperCase()+w.slice(1),o=r.buy==null?'':`buy ${r.buy+1}, ${esc(item(qAll(s)[r.buy].item).n)}`;
+ return!o?W:w?`${W}, then skip <b>${o}</b>`:`<b>Replaces ${o}</b>${[r.costs?`${qSouls(r.costs)} now`:'',qThen(r)].filter(Boolean).map(x=>` (${x})`).join('')}`};
+// In pictures: the item, an arrow, and the buy it replaces with its number. Then what it is for.
+// Its name stands there on phones only, which cannot point at the picture to read it.
+const qOpt=(s,i,{tag='',foes='',text=''}={})=>{const r=qHeals(s,i)?null:qIn(s,i),o=r&&r.buy!=null?qAll(s)[r.buy].item:0,w=qWhy(i),when=[text||qAfter(r),qThen(r)].filter(Boolean).join(' · '),old=o?`Instead of buy ${r.buy+1}, ${esc(item(o).n)}`:'';
+ return`<li>${pic(i)}${o?`<i>→</i><span class="q-old" role="img" aria-label="${old}" title="${old}">${pic(o)}<u>${r.buy+1}</u></span>`:''}<p><span class="q-name"><b>${esc(item(i).n)}</b><span>${n0(item(i).c)}</span></span><span class="q-foes">${w?`<em>${w}</em>`:''}${foes&&!w.startsWith('vs')?'vs':''}${foes}${tag}${s.imbues[i]?qImbue(s.imbues[i][0].ability,s.imbues[i]):''}${when?`<span>${when}</span>`:''}${o?`<span class="q-for">${r.after==null?'for':'skip'} ${esc(item(o).n)}</span>`:''}</span></p></li>`};
+function qHealing(s){
+ const own=qHealOwn(s),o=qHealOpts(s);if(!own.length&&!o.length)return'';
+ return`<h4>Lane healing</h4><ul class="q-heal">${own.map(n=>`<li>${pic(s.path[n].item)}<p><b>${esc(item(s.path[n].item).n)}</b><span>buy ${n+1}</span></p></li>`).join('')}${o.map(r=>`<li>${pic(r.item)}<p><b>${esc(item(r.item).n)}</b><span>${n0(item(r.item).c)}</span></p></li>`).join('')}</ul>`}
 const qFine=e=>e&&!['clearly worse','leans worse','not enough data'].includes(e.verdict);
 // Good is only what wins more. The rest is often bought and too close to call.
 const qGood=r=>['clearly helps','leans good'].includes(r.effect.verdict);
-function qSwaps(s,used){
- const a=s.situational.filter(r=>qFine(r.effect)&&!used.has(r.item)&&(!s.instead||s.instead[r.item])).sort((a,b)=>qGood(b)-qGood(a)).slice(0,3);a.forEach(r=>used.add(r.item));
- const part=(t,l)=>l.length?`<section><h3>${t}</h3><ul>${l.map(r=>qOpt(s,r.item,r.time==null?'':`around ${clock(r.time)}`)).join('')}</ul></section>`:'';
- return part('Good swaps',a.filter(qGood))+part('Common swaps, about as good',a.filter(r=>!qGood(r)))}
-const qFace=id=>{const h=H.find(h=>h.id==id),n=esc(D.names[id]);return h?`<span class="q-foe" role="img" aria-label="${n}" title="${n}">${face(h)}</span>`:n};
-function qFoes(s,used){
- const a=s.counters.filter(r=>!r.in_path&&qFine(r.effect)&&!/worse/.test(qRated(s,r.item))&&!used.has(r.item)).slice(0,3);
- return a.length?`<section><h3>Against certain heroes</h3><ul>${a.map(r=>qOpt(s,r.item,'').replace('</p></li>',`<span class="q-foes">vs ${r.heroes.slice(0,3).map(t=>qFace(t.hero)).join('')}</span></p></li>`)).join('')}</ul></section>`:''}
+const qFace=id=>{const h=H.find(h=>h.id==id),n=esc(D.names[id]);return h?`<span class="q-foe" role="img" aria-label="${n}" title="Bought more against ${n}">${face(h)}</span>`:n};
+// The optional items by part of the game: at most three answers to heroes, one for each
+// threat, and swaps: three that win more, or common ones until there are five items. `early`: what long games would add far later than players really buy it.
+function qOptional(s){
+ const used=new Set([...qAll(s).map(p=>p.item),...qHealOpts(s).map(r=>r.item)]),threats=new Set(),out=[[],[],[]];
+ const part=stages(s).flatMap((a,k)=>a.map(()=>k)),at=n=>part[Math.max(0,n)]??2;
+ const stage=(i,time)=>{const r=qIn(s,i);return r?at(r.after!=null?r.after-1:r.buy):time==null?2:time<600?0:time<1200?1:2};
+ const take=(list,most,add)=>{for(const r of list){const w=qWhy(r.item),vs=w.startsWith('vs')&&w;if(!most)break;if(used.has(r.item)||s.instead&&!qIn(s,r.item)||vs&&threats.has(vs))continue;used.add(r.item);if(vs)threats.add(vs);most--;add(r)}};
+ for(const x of s.longer&&s.longer.early||[])if(!used.has(x.item)){used.add(x.item);const n=qAll(s).findIndex(p=>p.total>x.usual);out[at(n<0?99:n)].push(qOpt(s,x.item,{text:`by ${qK(x.usual)} souls or not at all`}))}
+ take(s.situational.filter(r=>qFine(r.effect)&&qGood(r)),3,r=>out[stage(r.item,r.time)].push(qOpt(s,r.item,{tag:' <em class="q-up">wins more</em>'})));
+ const good=out.flat().length;
+ take(s.counters.filter(r=>!r.in_path&&qFine(r.effect)&&!/worse/.test(qRated(s,r.item))),3,r=>out[stage(r.item)].push(qOpt(s,r.item,{foes:r.heroes.slice(0,3).map(t=>qFace(t.hero)).join('')})));
+ take(s.situational.filter(r=>qFine(r.effect)&&!qGood(r)),Math.max(0,Math.min(3-good,5-out.flat().length)),r=>out[stage(r.item,r.time)].push(qOpt(s,r.item,{tag:' <em>about as good</em>'})));
+ return out.map((l,k)=>{const heal=k?'':qHealing(s);return heal||l.length?`<section><h3>${QSTAGE[k]}</h3>${heal}${l.length?`<ul>${l.join('')}</ul>`:''}</section>`:''}).join('')}
 function quick(h,s,name,sure=''){return safely(()=>{
  if(!s.path)return'';
- const used=new Set([...qAll(s).map(p=>p.item),...qHealOpts(s).map(r=>r.item)]),opt=qHealing(h,s)+qEarly(s,used)+qSwaps(s,used)+qFoes(s,used);
+ const opt=qOptional(s);
  return`<section class="quick" aria-label="The build at a glance"><div class="q-top"><h2>${esc(name)} build</h2>${sure}<span class="dim small q-dash">Dashed: not kept</span><nav class="q-jump" aria-label="In this build"><button type="button" data-to="q-ab">Abilities ↓</button>${opt?'<button type="button" data-to="q-opt">Optional ↓</button>':''}</nav><button id="qsave" type="button">Save JPG</button></div>
  <div class="q-main"${opt?'':' style="grid-template-columns:minmax(0,1fr)"'}><div><div class="q-rows">${qRows(s).map(r=>`<div class="q-row"><p><b>${QSTAGE[r.k]}</b> ${qUntil(r)}</p><ol class="q-items">${r.buys.map((b,i)=>(i==qPast(r)?qLine(r):'')+qTile(s)(b)).join('')}</ol></div>`).join('')}</div>
- <div class="q-ab" id="q-ab"><p>Finish ${qMaxed(s).map(a=>`<b>${esc(abil(a).n)}</b>`).join(', then ')}. <span class="dim small"><b class="un">●</b> unlock <b class="on">1</b> <b class="on">2</b> <b class="on">5</b> upgrade, and its ability points</span></p>${abGrid(h,s)}</div></div>${opt?`<div class="q-opt" id="q-opt">${s.instead?'<p class="q-key">Optional → what it replaces</p>':''}${opt}</div>`:''}</div></section>`})}
+ <div class="q-ab" id="q-ab"><p>Finish ${qMaxed(s).map(a=>`<b>${esc(abil(a).n)}</b>`).join(', then ')}. <span class="dim small"><b class="un">●</b> unlock <b class="on">1</b> <b class="on">2</b> <b class="on">5</b> upgrade, and its ability points</span></p>${abGrid(h,s)}</div></div>${opt?`<div class="q-opt" id="q-opt">${s.instead?'<p class="q-key">Optional, one at a time → what it replaces</p>':''}${opt}</div>`:''}</div></section>`})}
 
 // ---- the picture: the build order and the ability order, nothing else ----
 // The icon sheets are inside the page's styles. Each is read once.

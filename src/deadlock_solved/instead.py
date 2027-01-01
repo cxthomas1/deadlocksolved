@@ -5,6 +5,10 @@ hold, this stage compares players of that build once they have spent the same: w
 order do those with the item lack more often than those without it? Only swaps that the shop allows
 count, with the rest of the order as it is, also the buys of a long game that the page puts after it.
 
+Where nothing at about the same time is clearly skipped, a later buy of a similar price often is:
+players buy the item early and go without the other one. Else the page only says after which buy
+the item usually comes.
+
 It runs after the builds, only reads what they left behind and writes one file of its own. The
 page goes without this part if the file is missing or belongs to other builds.
 """
@@ -33,6 +37,8 @@ FEW = (
 NEAR = 3200  # souls between the usual time of the item and the buy it replaces, ...
 FAR = 0.4  # ... or this share of what was spent by then, late in the game
 CLEAR = 2.0  # standard errors from which the players' choice counts as clear
+LESS = 0.05  # a later buy must be this much rarer among those with the item, ...
+ALIKE = 2  # ... and at most this many times dearer or cheaper
 
 
 def _key(path: list[dict]) -> list:
@@ -66,6 +72,47 @@ def swap(path: list[dict], at: int, item: int, catalog) -> dict | None:
             out |= {"then": n, "more": done[n].price - path[n]["price"]}
             break
     return out
+
+
+def usual_place(path: list[dict], usual: float) -> int:
+    """After how many buys of the order an item comes that is usually bought at `usual` souls."""
+    return int((np.cumsum([p["price"] for p in path]) <= usual).sum())
+
+
+def ahead(path: list[dict], after: int, at: int, item: int, catalog) -> bool:
+    """Is it legal to buy `item` after `after` buys and then to skip buy number `at` (from 0)?
+
+    Nothing else may get dearer, and the skipped one may not be an upgrade: its parts would lie idle.
+    """
+    old, steps, prices, most = path[at]["item"], [], [], BASE_SLOTS
+    if path[at]["from"] or item in catalog.ancestors(old) or old in catalog.ancestors(item):
+        return False
+    for n, p in enumerate(path):
+        if n == after:
+            steps.append(Step(item, (), most))
+            prices.append(np.inf)
+        most = max(most, len(bytype._inventory(path[: n + 1], np.inf)))
+        if n != at:
+            sold = tuple(item if x["item"] == old else x["item"] for x in p["sell"])
+            steps.append(Step(p["item"], sold, most))
+            prices.append(p["price"])
+    done = walk(catalog, steps)
+    return not any(r.problems or r.price > p for r, p in zip(done, prices, strict=True))
+
+
+def later(first, far, path: list[dict], after: int, k: int, index) -> dict | None:
+    """The later buy that players with the item most often go without, if any is clear."""
+    catalog, item = index.catalog, int(index.ids[k])
+    spent, best, cost = np.cumsum([p["price"] for p in path]), None, catalog[item].cost
+    for at in range(after, len(path)):
+        old = catalog[path[at]["item"]].cost
+        if max(old, cost) > ALIKE * min(old, cost) or not ahead(path, after, at, item, catalog):
+            continue
+        less, se, n = skipped(first, far, k, index.pos[path[at]["item"]], spent[at] + cost)
+        if n >= FEW and less > max(CLEAR * se, LESS) and (not best or less > best["less"]):
+            costs = cost - path[at]["price"]
+            best = {"buy": at, "costs": int(costs), "less": round(float(less), 3), "after": after}
+    return best
 
 
 def skipped(first, far, k: int, old: int, souls: float) -> tuple[float, float, int]:
@@ -107,7 +154,7 @@ def replaces(first, far, path: list[dict], k: int, index, late=()) -> dict | Non
 
 
 def check(g: HeroGames, mine: np.ndarray, path: list[dict], late=()) -> dict:
-    """For every item the order lacks: what it replaces."""
+    """For every item the order lacks: what it replaces, else after which buy it comes."""
     held = {p["item"] for p in [*path, *late]}
     parts = {a for i in held for a in g.index.catalog.ancestors(i)}
     first, far = bought_by(g)
@@ -116,8 +163,17 @@ def check(g: HeroGames, mine: np.ndarray, path: list[dict], late=()) -> dict:
         if item in held or item in parts:
             continue
         few = np.isfinite(own[0][:, k]).sum() < FEW
-        if found := replaces(*((first, far) if few else own), path, k, g.index, late):
+        games = (first, far) if few else own
+        if found := replaces(*games, path, k, g.index, late):
             out[item] = found
+            continue
+        bought = games[0][np.isfinite(games[0][:, k]), k]
+        if len(bought) < FEW:
+            continue
+        usual, whole = float(np.median(bought)), [*path, *late]
+        after = usual_place(whole, usual)
+        found = later(*games, whole, after, k, g.index) or {"after": after}
+        out[item] = found | {"usual": round(usual)}
     return out
 
 

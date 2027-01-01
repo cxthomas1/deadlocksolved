@@ -38,11 +38,11 @@ def test_healing_items_are_found_by_what_they_do():
         1: _props(BonusHealthRegen="2.5"),
         2: _props(HealFromHero="50"),
         3: _props(BulletLifestealPercent="16"),  # a side effect on a weapon item
-        4: _props(BulletLifestealPercent="15"),
+        4: _props(BulletLifestealPercent="15"),  # costs 1,600: no quick buy
         5: _props(BonusHealthRegen="6"),  # too dear for the lane
         6: _props(OutOfCombatHealthRegen="2", Regeneration="0") | {"name": "Boots"},
     }
-    assert lane.healing_items(SimpleNamespace(catalog=_shop(), items=raw)) == [1, 2, 4]
+    assert lane.healing_items(SimpleNamespace(catalog=_shop(), items=raw)) == [1, 2]
     for odd in (
         {},
         {1: {}},

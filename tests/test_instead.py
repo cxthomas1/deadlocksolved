@@ -23,10 +23,11 @@ def test_it_names_what_buyers_go_without(tmp_path):
     orders = [[11, 12, 14, 5, 16]] * 100 + [[11, 12, 14, 15, 16]] * 200
     found = _find(tmp_path, orders, 5)
     assert found["buy"] == 3 and found["costs"] == 0 and "then" not in found
-    # If they leave out nothing in particular, it names nothing.
+    # If they leave out nothing in particular, it only says after which buy the item comes.
     orders = [[11, 12, 14, 15, 5, 16]] * 100 + [[11, 12, 14, 15, 16]] * 200
-    assert _find(tmp_path, orders, 5) is None
-    # Nor if hardly anybody buys it.
+    found = _find(tmp_path, orders, 5)
+    assert found["after"] == 4 and "buy" not in found
+    # It says nothing if hardly anybody buys it.
     few = [[11, 12, 14, 5, 16]] * (instead.FEW - 1) + [[11, 12, 14, 15, 16]] * 200
     assert _find(tmp_path, few, 5) is None
 
@@ -36,6 +37,30 @@ def test_it_offers_no_part_and_nothing_the_order_has():
     assert instead.swap(path, 0, 13, CAT) is None  # made from what it would replace
     assert instead.swap(_order([13, 14]), 0, 11, CAT) is None
     assert instead.swap(path, 1, 11, CAT) is None  # owned already
+
+
+def test_it_names_a_later_buy_that_players_skip(tmp_path, monkeypatch):
+    # Some players buy item 5 first of all and never buy 6, far later in the order.
+    order = [11, 12, 14, 15, 6]
+    orders = [[5, 11, 12, 14, 15]] * 100 + [order] * 200
+    path, g = _order(order), games(tmp_path, orders, accounts=range(len(orders)))
+    first, far = instead.bought_by(g)
+    far[:] = np.inf  # all of them went on for long enough
+    k = g.index.pos[5]
+    found = instead.later(first, far, path, 0, k, g.index)
+    assert found == {"buy": 4, "costs": -3200, "less": 1, "after": 0}
+    monkeypatch.setattr(instead, "ALIKE", 1)  # 6 costs twice as much, and nobody skips the others
+    assert instead.later(first, far, path, 0, k, g.index) is None
+
+
+def test_buying_early_and_skipping_later_must_be_legal():
+    path = _order([11, 12, 14, 15, 6])
+    assert instead.ahead(path, 1, 4, 5, CAT)
+    assert not instead.ahead(path, 1, 4, 11, CAT)  # owned already
+    assert not instead.ahead(_order([11, 12, 13]), 0, 2, 5, CAT)  # the part of 13 would lie idle
+    assert not instead.ahead(_order([11, 12, 13]), 0, 0, 5, CAT)  # 13 would get dearer
+    spent = np.cumsum([p["price"] for p in path])
+    assert instead.usual_place(path, spent[1]) == 2 and instead.usual_place(path, 0) == 0
 
 
 def test_it_says_what_a_missing_part_costs_later():

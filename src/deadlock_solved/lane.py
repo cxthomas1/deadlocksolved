@@ -18,7 +18,7 @@ from .assets import Assets
 log = logging.getLogger(__name__)
 DAY = 86400
 LANE = 600  # seconds: what the page calls the lane
-MAX_TIER = 2  # dearer items are no lane buys
+MAX_TIER = 1  # a quick 800 souls (the owner's rule): no Bullet or Spirit Lifesteal
 MIN_GAMES = 500  # of a hero, else there is nothing to say
 KEEP = 0.01  # share of players below which an item is not even kept
 COMMON = 0.03  # an option is bought by at least this share of players,
@@ -169,7 +169,7 @@ def add(file: Path | None, built_at: int, heroes: list[dict], catalog) -> None:
         if data["made_from"] != built_at:
             log.warning("no lane healing, run `deadlock-solved lane`: it belongs to older builds")
             return
-        healing = {i for i in data["items"] if i in catalog.items}
+        healing = {i for i in data["items"] if i in catalog.items and catalog[i].tier <= MAX_TIER}
         worth = {
             int(i): {k: float(w[k]) for k in ("mean", "low", "high")}
             for i, w in data["worth"].items()
