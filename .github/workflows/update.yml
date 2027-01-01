@@ -131,7 +131,7 @@ jobs:
         if: always() && steps.due.outputs.run == 'true'
         run: |
           mkdir -p out
-          files=(); for f in run.json builds types long lane.json brawl/lists simulation/worth_trying.json; do
+          files=(); for f in run.json builds types long timing.json lane.json instead.json brawl/lists simulation/worth_trying.json; do
             [ -e "data/$f" ] && files+=("$f")
           done
           tar -C data -czf out/builds.tar.gz "${files[@]}"
