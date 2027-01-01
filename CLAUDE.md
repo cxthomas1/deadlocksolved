@@ -93,6 +93,7 @@ if they run in parallel, keep each file together (`-n 8 --dist loadfile`, needs 
 | `instead.py` | which buy of an order each optional item replaces -> `data/instead.json` |
 | `lane.py` | which healing items are bought in lane -> `data/lane.json` |
 | `quick.js`, `quick.css` | the top of a hero page (the whole build at a glance) and the JPG |
+| `tutorials.json` | the "Character tutorial" of every hero, written by hand |
 | `brawl_games.py` | Street Brawl matches: half-hour windows -> `data/brawl/matches/`, and reading them |
 | `brawl.py` | Street Brawl: what every item is worth -> `data/brawl/lists/*.json` |
 | `brawl.js`, `brawl.css` | how the Street Brawl part looks, put into the page if there are lists |
@@ -317,6 +318,12 @@ Also the owner's order for the page: the player builds stand above the build, an
 are at the bottom ("About this build"). The sections "Item order in detail" and "Ability order" were
 taken out on 31 December 2026 (the owner's wish): the top of the page shows both. What only they
 warned of is in "About this build".
+
+**Character tutorial** (the owner's wish, 1 January 2027): the first fold under the build, one paragraph on how
+the hero is played with its abilities. Written by hand in `tutorials.json`, by hero name and **without
+numbers**, from what the API says each ability does. It is no result of the matches. A new hero shows none
+until one is written. Look at it when a patch reworks a hero. The page finds the ability names in the text by
+their exact spelling. The box "Go to a hero" was taken out and the tabs are centered (same day).
 
 There is no "What to sell" section either (the owner's wish, 31 December 2026): the build says it on the
 item, "sell at 18".

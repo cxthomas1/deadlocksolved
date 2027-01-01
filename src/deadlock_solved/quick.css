@@ -30,6 +30,7 @@
 .flow li{display:flex;gap:8px;align-items:center;background:var(--panel);border-radius:8px;padding:8px 10px;border:2px solid transparent}
 .flow .pic{flex:none}.flow .sp{background:none}.flow .sp .i-spell{width:36px;height:36px}.flow p{margin:0;flex:1;min-width:0;line-height:1.2;font-size:15px}.flow p>b,.flow p>span{display:block}.flow p>span{color:var(--dim)}.flow p>span b{color:var(--gold)}.flow p>.ci{display:inline-flex}
 .flow+h3{margin:16px 0 0;font-size:17px}
+.first:has(+.folds){padding-bottom:0}.first+.folds{padding-top:10px}.tutorial{max-width:90ch;line-height:1.6}.tutorial .q-im{white-space:nowrap}
 .folds details{border-top:1px solid var(--line);padding:8px 0}.folds details:first-child{border:0}.folds summary{font-size:22px;margin:0}
 .style[aria-current] :is(.ci,.v){--good:#2f6b3e;--bad:#a5331f;--dim:#4a5a50;--line:#b9b29c;--bg:var(--ink)}
 .q-ab{border-top:1px solid var(--line);margin-top:7px;padding-top:7px;scroll-margin-top:8px}.q-ab p .small{margin-left:14px;white-space:nowrap}.q-ab p :is(.un,.on){display:inline-block;min-width:20px;text-align:center;border-radius:4px;line-height:20px;font-size:14px;background:var(--spirit);color:#1d0f33}.q-ab p .un{background:var(--ink);color:#0b1310}.q-ab p{margin:0 0 7px;max-width:none;line-height:1.3}

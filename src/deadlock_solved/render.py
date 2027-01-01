@@ -17,6 +17,7 @@ TEMPLATE = Path(__file__).with_name("page.html")
 ALLEY = Path(__file__).with_name("alley.webp")  # the game's own art, behind the headings
 QUICK_LOOK = [Path(__file__).with_name(f"quick.{kind}") for kind in ("css", "js")]
 BRAWL_LOOK = [Path(__file__).with_name(f"brawl.{kind}") for kind in ("css", "js")]
+TUTORIALS = Path(__file__).with_name("tutorials.json")  # how each hero is played, by name
 WORTH_LOOK = [Path(__file__).with_name(f"worth.{kind}") for kind in ("css", "js")]
 
 
@@ -123,6 +124,7 @@ def page_data(
     summary = json.loads((builds / "summary.json").read_text())
     type_facts, by_type = load_extra(types, summary["built_at"])
     long_facts, by_long = load_extra(long, summary["built_at"])
+    tutorials = json.loads(TUTORIALS.read_text(encoding="utf-8"))
     heroes = []
     for hid, raw in assets.heroes.items():
         path = builds / f"{hid}.json"
@@ -134,6 +136,8 @@ def page_data(
             style.pop("curve", None)
         hero["color"] = (raw.get("colors") or {}).get("style_hex", "#30483d")
         hero["abilities"] = list(assets.signature[hid])
+        if text := tutorials.get(raw["name"]):
+            hero["tutorial"] = text
         if by_type.get(hid):
             hero["types"] = by_type[hid]
             for row in hero["types"].values():

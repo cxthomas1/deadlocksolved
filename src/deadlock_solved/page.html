@@ -25,15 +25,17 @@ p{margin:0 0 12px;max-width:70ch}a{color:inherit}
 .alley,.first{position:relative;isolation:isolate}.alley{padding-block:clamp(30px,5vw,64px)}
 .alley::before,.first::before{content:"";position:absolute;z-index:-1;inset:0;background:var(--alley) 100% 42%/max(1100px,62vw) auto no-repeat;-webkit-mask-image:linear-gradient(90deg,transparent 38%,#000 82%);mask-image:linear-gradient(90deg,transparent 38%,#000 82%);opacity:.8}
 .first::before{bottom:auto;height:300px;-webkit-mask-image:linear-gradient(#000 35%,transparent),linear-gradient(90deg,transparent 38%,#000 82%);-webkit-mask-composite:source-in;mask-image:linear-gradient(#000 35%,transparent),linear-gradient(90deg,transparent 38%,#000 82%);mask-composite:intersect}.dim{color:var(--dim)}.small{font-size:15px}
-.top{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;gap:10px 22px;align-items:center;flex-wrap:wrap;padding-block:9px;border-bottom:1px solid var(--line)}
-.brand{color:var(--gold);font-size:23px;text-decoration:none;margin-right:auto}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);display:grid;grid-template-columns:1fr auto 1fr;gap:4px 22px;align-items:center;padding-block:9px;border-bottom:1px solid var(--line)}
+.brand{color:var(--gold);font-size:23px;text-decoration:none;justify-self:start;white-space:nowrap}
 .top nav{display:flex;gap:4px}.top nav a{padding:10px 12px;text-decoration:none;border-radius:6px}
 .top nav a:hover,.top nav a[aria-current]{background:var(--panel)}
+/* too narrow for the name beside the centered tabs: one under the other */
+@media(max-width:900px){.top{position:static;grid-template-columns:minmax(0,1fr)}html{scroll-padding-top:0}.brand{justify-self:center}.top nav{flex-wrap:wrap;justify-content:center}}
 input,select,button{font:inherit;font-size:16px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:8px 12px}
 button{cursor:pointer}#view:focus{outline:none}:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
-#find{width:190px}#find::placeholder{color:var(--dim);opacity:1}
 .tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0 16px}
 /* home */
+.sort{display:flex;flex-wrap:wrap;gap:4px}.sort button[aria-pressed=true]{background:var(--ink);color:#0b1310;border-color:var(--ink);font-weight:700}
 .gaps{display:grid;gap:2px;margin-top:22px}
 .gap{display:grid;grid-template-columns:130px minmax(0,1fr) minmax(0,1fr);gap:6px 18px;align-items:center;padding:9px 0;border-top:1px solid var(--line);text-decoration:none}
 .gap:hover b{text-decoration:underline}
@@ -84,7 +86,7 @@ details>summary{cursor:pointer;font:clamp(24px,2.6vw,31px)/1.08 Federo,"Alegreya
 .scroll{overflow-x:auto}.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:18px 30px;margin:18px 0 0}
 .facts b{display:block;font:34px/1.1 Federo,serif}.empty{padding:26px 0}
 @media(max-width:360px){.pick{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:700px){.alley::before,.first::before{opacity:.3}.pick{gap:6px}.pick a{padding:7px 7px 8px}.pick b{font-size:17px}.v{white-space:normal}.top{position:static}html{scroll-padding-top:0}.brand{margin:0}#find{width:0;flex:1 1 130px}.top nav{order:3;width:100%;margin:0 -8px}.top nav a{padding:6px 8px}.gap{grid-template-columns:minmax(0,1fr)}.path{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:700px){.alley::before,.first::before{opacity:.3}.pick{gap:6px}.pick a{padding:7px 7px 8px}.pick b{font-size:17px}.v{white-space:normal}.top{padding-inline:8px}.top nav{gap:0}.top nav a{padding:6px 7px;font-size:16px;white-space:nowrap}.gap{grid-template-columns:minmax(0,1fr)}.path{grid-template-columns:repeat(2,minmax(0,1fr))}
 .ap{grid-template-columns:repeat(16,minmax(0,1fr))}.ap b{grid-column:1/-1;margin-top:6px}.ap .corner{display:none}
 .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0 3px 8.4em}.stack td::before{content:attr(data-l);float:left;width:8em;margin-left:-8.4em;color:var(--dim)}.stack td:empty{display:none}.stack .num{text-align:left;white-space:normal}.stack td:first-child{padding-left:0;font-size:18px}.stack td:first-child::before{display:none}}
 /*QUICK_CSS*/
@@ -98,7 +100,6 @@ details>summary{cursor:pointer;font:clamp(24px,2.6vw,31px)/1.08 Federo,"Alegreya
 <body>
 <header class="top band">
 <a class="brand" href="#heroes">Deadlock Solved</a>
-<input id="find" list="names" placeholder="Go to a hero" aria-label="Go to a hero" autocomplete="off"><datalist id="names"></datalist><span id="miss" role="status" class="small"></span>
 <nav><a href="#heroes">Heroes</a><a href="#method">How it works</a></nav>
 </header>
 <main id="view" tabindex="-1"><p class="band">Loading builds…</p></main>
@@ -134,10 +135,10 @@ function home(lost){
  const g=H.filter(h=>h.recommended).map(h=>({h,b:h.styles[h.recommended],p:h.styles[0]})).sort((a,b)=>b.b.over_popular.effect.mean-a.b.over_popular.effect.mean);
  $('view').innerHTML=`<section class="band deep alley">${lost?'<p class="note" role="status" style="margin:0 0 18px">This link leads nowhere. Pick a hero below.</p>':''}<h1>Builds for all ${H.length} heroes</h1>
  <p style="margin:14px 0 0">Item builds for ${H.length} Deadlock heroes from ${n0(F.matches)} ranked matches at Oracle 1 and above, ${span}, all since the last balance patch.</p></section>
- <section class="band"><h2>Pick a hero</h2>${D.types?'<p>These are the builds that players really use. Every hero page also has a gun, a vitality and a spirit build to try.</p>':''}<div class="tools"><label for="sort">Sort by</label><select id="sort"><option value="name">Name</option><option value="games">Most played</option><option value="styles">Number of builds</option></select></div><div class="heroes" id="grid"></div></section>
+ <section class="band"><h2>Pick a hero</h2>${D.types?'<p>These are the builds that players really use. Every hero page also has a gun, a vitality and a spirit build to try.</p>':''}<div class="tools"><span id="sortby">Sort by</span><div class="sort" id="sort" role="group" aria-labelledby="sortby"><button type="button" data-k="name">Name</button><button type="button" data-k="games">Most played</button><button type="button" data-k="styles">Number of builds</button></div></div><div class="heroes" id="grid"></div></section>
  ${g.length?`<section class="band deep" style="border-bottom:1px solid var(--line)"><h2>On ${g.length} ${g.length>1?'heroes':'hero'}, a less common build beats the most played one</h2><p>The differences hold after accounting for rank, drafts and who plays the build.</p><div class="gaps">${g.map(({h,b,p})=>`<a class="gap" href="#${slug(h.name)}"><b>${esc(h.name)}</b><span><b>${esc(b.name)}</b> <span class="dim">played by ${pc(b.share)}, more often: ${esc(p.name)} (${pc(p.share)})</span></span>${ci(b.over_popular.effect,6,'wide')}</a>`).join('')}</div><p class="dim small" style="margin-top:10px">Points of win rate over the most played build, with the 95% range. The line on the left is zero.</p></section>`:''}`;
- const draw=()=>{const k=$('sort').value;$('grid').innerHTML=[...H].sort((a,b)=>k=='name'?a.name.localeCompare(b.name):k=='games'?b.games-a.games:b.styles.length-a.styles.length||a.name.localeCompare(b.name)).map(h=>`<a class="hero" href="#${slug(h.name)}">${face(h)}<h3>${esc(h.name)}</h3><span class="dim small">${h.styles.map(s=>esc(s.name)).join('<br>')}</span></a>`).join('')};
- $('sort').value=sort;$('sort').onchange=()=>{sort=$('sort').value;draw()};draw();
+ const draw=()=>{const k=sort;document.querySelectorAll('#sort button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k==k));$('grid').innerHTML=[...H].sort((a,b)=>k=='name'?a.name.localeCompare(b.name):k=='games'?b.games-a.games:b.styles.length-a.styles.length||a.name.localeCompare(b.name)).map(h=>`<a class="hero" href="#${slug(h.name)}">${face(h)}<h3>${esc(h.name)}</h3><span class="dim small">${h.styles.map(s=>esc(s.name)).join('<br>')}</span></a>`).join('')};
+ document.querySelectorAll('#sort button').forEach(b=>b.onclick=()=>{sort=b.dataset.k;draw()});draw();
 }
 
 function stages(s){const out=[[],[],[]];s.path.forEach((p,i)=>{const k=p.time==null||p.total>s.typical_end?2:p.time<600?0:p.time<1200?1:2;out[Math.max(k,i&&out.findLastIndex(a=>a.length))].push(p)});return out}
@@ -153,6 +154,12 @@ const alsoSold=s=>s.sales.length?fold('Other items players sell',`<table class="
 
 
 const fold=(t,body)=>`<details><summary>${t}</summary>${body}</details>`;
+// How the hero is played (tutorials.json), with the picture of each ability before its name.
+function tutorial(h){
+ if(!h.tutorial)return'';
+ let t=esc(h.tutorial);
+ for(const a of h.abilities)t=t.replaceAll(esc(abil(a).n),`<b class="q-im">${abil(a).at?icon('spell',abil(a)):''}${esc(abil(a).n)}</b>`);
+ return fold('Character tutorial',`<p class="tutorial">${t}</p>`)}
 function situational(s,t){
  const r=s.situational,c=s.counters,by=i=>s.instead?`<br><span class="small">${qFor(s,i)}</span>`:'';
  return(r.length?fold('All swaps',`<p>Often bought with this build, but not in its order. Do one swap at a time.</p><table class="stack"><thead><tr><th>Item</th><th>Bought by</th><th>Around</th><th>Buying it then, against other buys at that price</th></tr></thead><tbody>${r.map(r=>`<tr><td>${it(r.item)}${by(r.item)}</td><td>${pc(r.rate)}</td><td>${r.time==null?'':clock(r.time)}</td><td>${full(r.effect,4,t)}</td></tr>`).join('')}</tbody></table>`):'')+
@@ -233,7 +240,7 @@ function typed(h,t){
  const s=h.types[t],any=t=='solved',name=any?'':TYPE[t][1],low=name.toLowerCase(),x=luxury(h,s,low),stop=s.path[s.path.length-1].total,short=stop<.9*s.typical_end;
  const parts=mix(s).filter(x=>x.v>0).sort((a,b)=>b.v-a.v),all=x=>x=='hero'?` <span class="dim small">all ${esc(h.name)} games</span>`:'',more=s.situational.filter(x=>any||item(x.item).s==TYPE[t][0]).slice(0,4);
  $('view').innerHTML=head(h,t,s,any?'Solved':name,`From ${n0(s.games)} ${s.games==1?'game':'games'} by ${n0(s.accounts)} ${s.accounts==1?'player':'players'}${s.added?`, and the ${n0(s.added)} closest others`:''}.${short&&!x.buys.length?` Past ${n0(stop)} souls, players go separate ways.`:''}`)+`</section>
- <section class="band deep folds">${steps(s,any?'any':TYPE[t][0])}${situational(s,1)}${alsoSold(s)}${fold('About this build',`
+ <section class="band deep folds">${tutorial(h)}${steps(s,any?'any':TYPE[t][0])}${situational(s,1)}${alsoSold(s)}${fold('About this build',`
  <p>The best-supported ${any?'':low+' '}build for ${esc(h.name)}, ${from_(h,s,t,low)}${any?'':' It has no win rate, and <a href="#method">How it works</a> says why.'}</p>
  <p style="margin:20px 0 0"><b>${until(short,x)} (${s.final.length} of 12 slots):</b> ${list(s.final)}</p>${x.held}${imbues(s,all(s.imbues_from))}
 ${short?`<p style="margin:12px 0 0">A typical game goes on to about ${n0(s.typical_end)} souls. Past ${n0(stop)}, players go separate ways.${more.length?` Good next buys: ${more.map(x=>it(x.item)).join(', ')}.`:''}</p>`:''}
@@ -243,10 +250,10 @@ ${short?`<p style="margin:12px 0 0">A typical game goes on to about ${n0(s.typic
 }
 function hero(h,k){
  const s=h.styles[k],al=s.alike,stop=s.path?s.path[s.path.length-1].total:0,top=head(h,k,s,s.name,s.path&&stop<.95*s.typical_end&&!(s.longer&&s.longer.path.length)?`Not enough data past ${n0(stop)} souls: players go separate ways.`:'');
- if(!s.path){$('view').innerHTML=top+`</section><section class="band"><h2>Not enough data</h2><p>Only ${n0(s.games)} games of this build were played in this window. That is too few for a build we would stand behind.</p></section>`;return}
+ if(!s.path){$('view').innerHTML=top+`</section><section class="band"><h2>Not enough data</h2><p>Only ${n0(s.games)} games of this build were played in this window. That is too few for a build we would stand behind.</p></section>${h.tutorial?`<section class="band deep folds">${tutorial(h)}</section>`:''}`;return}
  const fin=s.final,u=s.support,x=luxury(h,s);
  $('view').innerHTML=top+`</section>
- <section class="band deep folds">${steps(s)}${situational(s,0)}${alsoSold(s)}${fold('About this build',`
+ <section class="band deep folds">${tutorial(h)}${steps(s)}${situational(s,0)}${alsoSold(s)}${fold('About this build',`
  <p>${why(h,k)}${al?` From about ${Math.round(al.from/60)} minutes on it holds mostly the same items as ${esc(h.styles[al.style].name)}.`:''}</p>
  <p style="margin:20px 0 0"><b>${until(stop<.95*s.typical_end,x)} (${fin.length} of 12 slots):</b> ${list(fin)}</p>${x.held}${imbues(s)}
 ${stop<.95*s.typical_end?`<p style="margin:12px 0 0"><b>Not enough data for ${x.held?'clear picks that late':'the rest'}.</b> A typical game goes on to about ${n0(s.typical_end)} souls, but past ${n0(stop)} players of this build go separate ways and no next item is common enough to recommend. ${x.held?'Follow the long-game buys if you still want an order, or pick':'Pick'} from Swaps.</p>`:''}
@@ -311,12 +318,6 @@ function route(){
  if(D.worth)worthLink(h);
  document.querySelectorAll('.stack').forEach(t=>{const l=[...t.rows[0].cells].map(c=>c.textContent);for(const b of t.tBodies)for(const w of b.rows)[...w.cells].forEach((c,i)=>c.dataset.l=l[i])});
 }
-$('names').innerHTML=H.map(h=>`<option value="${esc(h.name)}">`).join('');
-$('find').onchange=e=>{const words=t=>slug(t).split('-').filter(w=>w&&w!='and'&&w!='the'),q=words(e.target.value);if(!q.length)return;
- const hit=Object.keys(by).filter(k=>q.every(w=>words(k).some(x=>x.startsWith(w)))),h=by[slug(e.target.value)]?slug(e.target.value):hit[0];
- $('miss').textContent=h?'':`No hero called “${e.target.value}”`;if(h){location.hash=/brawl$/.test(location.hash)&&D.brawl&&D.brawl.heroes[by[h].id]?h+'-brawl':h;e.target.value='';$('view').focus({preventScroll:true})}};
-$('find').oninput=()=>{$('miss').textContent=''};
-$('find').onkeydown=e=>{if(e.key=='Enter')e.target.onchange(e)};
 $('foot').innerHTML=`<p>Data: deadlock-api.com, ranked normal-mode matches with an average rank of Oracle 1 or higher, ${span}. Built ${day(D.built_at)}. Not affiliated with Valve.</p>`;
 // New pages open at the top; Back and Forward return to where you were.
 const at={};let here=0,last=0;history.scrollRestoration='manual';
