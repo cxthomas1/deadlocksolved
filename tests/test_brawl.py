@@ -68,10 +68,11 @@ def _draft(k: int) -> int:
     return k * (LONG + SHORT)
 
 
-def _world(n: int, seed=0, skill=0.0, team=0.0, away=0.0) -> list[dict]:
+def _world(n: int, seed=0, skill=0.0, team=0.0, away=0.0, rare=None) -> list[dict]:
     """n matches. Everyone takes one of three random items per set. Better players, if there are
     any, always take SHOWY, which does nothing. team: how unequal the two teams are.
-    away: how often a player misses a draft, which costs the team 0.2 in that round."""
+    away: how often a player misses a draft, which costs the team 0.2 in that round.
+    rare: by hero, the items it is offered less often, and how often next to the others."""
     rng = np.random.default_rng(seed)
     able = np.where(np.arange(400) % 2 == 0, skill, -skill)
     out = []
@@ -87,7 +88,11 @@ def _world(n: int, seed=0, skill=0.0, team=0.0, away=0.0) -> list[dict]:
             gone = np.where(rng.random(8) < away, -0.2, 0) if away else np.zeros(8)
             for s in range(8):
                 for j, tier in enumerate(() if gone[s] else SETS[k]):
-                    options = 10 * tier + rng.choice(6, 3, replace=False)
+                    odds = None
+                    if rare:
+                        odds = [rare.get(int(hero[s]), {}).get(10 * tier + x, 1) for x in range(6)]
+                        odds = np.array(odds) / sum(odds)
+                    options = 10 * tier + rng.choice(6, 3, replace=False, p=odds)
                     i = int(options[0])
                     if SHOWY in options and able[who[s]] > 0:
                         i = SHOWY
@@ -125,10 +130,10 @@ RULES = {
 RUN = {"since": 10_000, "until": 20_000, "event_hours": 0.0}
 
 
-def _run(tmp_path, rows, strong=()) -> tuple[dict, dict]:
+def _run(tmp_path, rows, strong=(), assets=None) -> tuple[dict, dict]:
     out = tmp_path / "lists"
     strong = np.array(strong, dtype=np.uint32)
-    s = brawl.run(_load(rows, tmp_path), _assets(), strong, RULES, RUN, out)
+    s = brawl.run(_load(rows, tmp_path), assets or _assets(), strong, RULES, RUN, out)
     return s, {int(f.stem): json.loads(f.read_text()) for f in out.glob("[0-9]*.json")}
 
 
@@ -217,6 +222,29 @@ def test_popularity_and_known_players(played):
     assert all(0.7 < r["liked"] < 1.3 for r in rows.values() if r["item"] < 50)
     assert summary["strong_games"] == sum(h["strong_games"] for h in heroes.values())
     assert "strong" in rows[GOOD]
+
+
+def test_an_item_that_is_seldom_offered_is_not_called_unpopular(tmp_path):
+    # Everybody takes the first of what they are offered, so nobody likes any item more.
+    seldom, mine, never = 34, 35, 45
+    rare = {h: {seldom: 0.4, never: 0.0} for h in HEROES}
+    rare[1][mine] = 0.4  # on one hero only
+    data = _assets()
+    for i, raw in data.items.items():
+        raw["class_name"] = f"upgrade_{i}"
+    for h, raw in data.heroes.items():
+        raw["item_draft_bucketing"] = {
+            f"upgrade_{i}": {"bucket": None, "weight": x} for i, x in rare[h].items()
+        } | {"upgrade_unknown": {"bucket": None, "weight": 0.4}}
+    rows = _world(2500, seed=4, rare=rare)
+    summary, heroes = _run(tmp_path, rows, strong=range(400), assets=data)
+    for page in (summary, *heroes.values()):
+        items = _items(page)
+        assert never not in items
+        assert items[seldom]["picks"] < 0.55 * items[GOOD]["picks"]
+        assert all(0.8 < items[i]["liked"] < 1.2 for i in (seldom, mine, GOOD))
+        assert items[seldom]["strong"] == pytest.approx(items[seldom]["liked"])
+    assert _items(heroes[1])[mine]["picks"] < 0.55 * _items(heroes[1])[GOOD]["picks"]
 
 
 def test_ability_points_follow_the_players(played):

@@ -278,8 +278,9 @@ of the same day, and `render` leaves the whole part out if there are no lists.
 - **How much to shrink** (`EVERYONE`, `PER_HERO`) was chosen by how well unseen matches were
   explained. Terms for tier by round, early or late, and pairs of types were kept because they
   helped there.
-- **"Taken 2.0×"** compares picks with the average item of the tier. Offers are random, so all
-  items of a tier are offered about equally often.
+- **"Taken 2.0×"** compares picks with the average item of the tier. Offers are random, but the game
+  offers a few items less often (`item_draft_bucketing` in the API's hero data: 0.4 for Extra Regen,
+  Restorative Shot, Shrink Ray and Runed Gauntlets), so picks are divided by that first (`_offered`).
 - **Ability points.** The most common way through the first four rounds, unless another way that at
   least 2% go clearly beats it. Unlocking an ability already gives its first upgrade here, and in
   round 5 there are points for everything.

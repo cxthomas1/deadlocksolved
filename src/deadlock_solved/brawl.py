@@ -554,21 +554,35 @@ def _picks(t: Table, use: np.ndarray) -> np.ndarray:
     return np.bincount(t.item[use & ~t.g.gift], minlength=len(t.items)).astype(float)
 
 
-def _liked(picks: np.ndarray, tier: np.ndarray) -> np.ndarray:
-    """How often an item is taken next to the average item of its tier. Offers are random, so
-    every item of a tier is offered about as often."""
-    n = np.bincount(tier, minlength=5)
-    mean = np.bincount(tier, weights=picks, minlength=5) / np.maximum(n, 1)
-    return picks / np.maximum(mean, 1e-9)[tier]
+def _offered(t: Table, assets: Assets) -> np.ndarray:
+    """Hero x item: how often the game offers it next to a normal item of its tier, which is 1."""
+    at = {assets.items[int(i)].get("class_name"): n for n, i in enumerate(t.items)}
+    out = np.ones((len(t.heroes), len(t.items)))
+    for h, hid in enumerate(t.heroes):
+        rules = assets.heroes.get(int(hid), {}).get("item_draft_bucketing") or {}
+        for name, rule in rules.items():
+            if name in at and rule.get("weight") is not None:
+                out[h, at[name]] = rule["weight"]
+    return out
 
 
-def _tiers(t: Table, v: Values, w: Weights, picks, strong) -> list:
+def _liked(picks: np.ndarray, tier: np.ndarray, offered: np.ndarray) -> np.ndarray:
+    """How often an item is taken next to the average item of its tier, had both been offered
+    equally often. Offers are random, but the game offers a few items less often than others."""
+    some = offered > 0
+    rate = np.divide(picks, offered, out=np.zeros(len(picks)), where=some)
+    n = np.bincount(tier, weights=some, minlength=5)
+    mean = np.bincount(tier, weights=rate, minlength=5) / np.maximum(n, 1)
+    return rate / np.maximum(mean, 1e-9)[tier]
+
+
+def _tiers(t: Table, v: Values, w: Weights, picks, strong, offered) -> list:
     """The ranking of every tier, best first."""
     worth, sd = v.get(v.item), v.sd(v.item)
     better, better_sd = v.get(v.enhanced), v.sd(v.enhanced)
     early, early_sd = v.get(v.early), v.sd(v.early)
     everyone = 100 * v.item[0] @ v.fits[0].b
-    liked, strong_liked = _liked(picks, t.tier), _liked(strong, t.tier)
+    liked, strong_liked = (_liked(p, t.tier, offered) for p in (picks, strong))
     known = np.bincount(t.tier, weights=picks, minlength=5) > 0
     tiers = []
     for j in range(5):
@@ -852,6 +866,7 @@ def run(
     owner = t.hero[t.g.player]
     everybody = _picks(t, np.ones(len(t.item), bool))
     top = t.top[t.g.player]
+    offered = _offered(t, assets)
     rounds = np.repeat(t.g.rounds, 2 * SIDE)
     held = np.array([t.held[rounds > k, k].mean(0) for k in range(ROUNDS)])
     whole = Values(t, c, fits, w, everybody, held)
@@ -872,7 +887,7 @@ def run(
             "id": hid,
             "games": len(who),
             "strong_games": int(t.top[who].sum()),
-            "tiers": _tiers(t, v, w, picks, theirs),
+            "tiers": _tiers(t, v, w, picks, theirs, offered[h]),
             "lean": _lean(v),
             "points": _points(t, h, f),
             "imbues": _imbues(t, h, assets.signature[hid]),
@@ -885,6 +900,7 @@ def run(
     log.info("%d heroes", len(done))
     checks = trial.result(t, fits, left)
     strongs = _picks(t, top)
+    usual = np.average(offered, axis=0, weights=np.bincount(t.hero, minlength=len(t.heroes)))
     summary = {
         "built_at": built,
         "run": run | {"since": int(t.g.start.min()), "until": int(t.g.start.max())},
@@ -894,7 +910,7 @@ def run(
         "strong_players": len(np.unique(t.g.account[t.top])),
         "strong_games": int(t.top.sum()),
         "drafts": _drafts(rules, t),
-        "tiers": _tiers(t, whole, w, everybody, strongs),
+        "tiers": _tiers(t, whole, w, everybody, strongs, usual),
         "lean": _lean(whole),
         "checks": checks,
     }
