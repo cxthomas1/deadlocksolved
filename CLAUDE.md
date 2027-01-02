@@ -366,7 +366,8 @@ title of its picture where it is not next to it.
   must heal, so you buy one now, and the normal build comes after it. It replaces nothing, and it is
   shown even if it is a weak buy for this build otherwise. One or two items, those the build has anyway
   first, and **no sentence** about when to buy it (the owner took it out). No shares, win numbers or swap
-  next to it; `lane.json` still holds them.
+  next to it; `lane.json` still holds them. It has its own heading, apart from the "Lane" swaps (the owner, 1
+  January 2027: under one heading, Sprint Boots looked like a healing item).
 - `lane.py` never changes a build. No other stage imports it, and `test_lane.py` checks this. If it
   fails or belongs to older builds, the page goes without it.
 - Healing items are found by what they do (`HEALS`, `LIFESTEAL`), tier 1 only: a quick buy for 800

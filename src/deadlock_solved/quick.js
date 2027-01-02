@@ -100,7 +100,7 @@ const qOpt=(s,i,{tag='',foes='',text=''}={})=>{const r=qHeals(s,i)?null:qIn(s,i)
  return`<li>${pic(i)}${o?`<i>→</i><span class="q-old" role="img" aria-label="${old}" title="${old}">${pic(o)}<u>${r.buy+1}</u></span>`:''}<p><span class="q-name"><b>${esc(item(i).n)}</b><span>${n0(item(i).c)}</span></span><span class="q-foes">${w?`<em>${w}</em>`:''}${foes&&!w.startsWith('vs')?'vs':''}${foes}${tag}${s.imbues[i]?qImbue(s.imbues[i][0].ability,s.imbues[i]):''}${when?`<span>${when}</span>`:''}${o?`<span class="q-for">${r.after==null?'for':'skip'} ${esc(item(o).n)}</span>`:''}</span></p></li>`};
 function qHealing(s){
  const own=qHealOwn(s),o=qHealOpts(s);if(!own.length&&!o.length)return'';
- return`<h4>Lane healing</h4><ul class="q-heal">${own.map(n=>`<li>${pic(s.path[n].item)}<p><b>${esc(item(s.path[n].item).n)}</b><span>buy ${n+1}</span></p></li>`).join('')}${o.map(r=>`<li>${pic(r.item)}<p><b>${esc(item(r.item).n)}</b><span>${n0(item(r.item).c)}</span></p></li>`).join('')}</ul>`}
+ return`<section><h3>Healing</h3><ul class="q-heal">${own.map(n=>`<li>${pic(s.path[n].item)}<p><b>${esc(item(s.path[n].item).n)}</b><span>buy ${n+1}</span></p></li>`).join('')}${o.map(r=>`<li>${pic(r.item)}<p><b>${esc(item(r.item).n)}</b><span>${n0(item(r.item).c)}</span></p></li>`).join('')}</ul></section>`}
 const qFine=e=>e&&!['clearly worse','leans worse','not enough data'].includes(e.verdict);
 // Good is only what wins more. The rest is often bought and too close to call.
 const qGood=r=>['clearly helps','leans good'].includes(r.effect.verdict);
@@ -117,7 +117,8 @@ function qOptional(s){
  const good=out.flat().length;
  take(s.counters.filter(r=>!r.in_path&&qFine(r.effect)&&!/worse/.test(qRated(s,r.item))),3,r=>out[stage(r.item)].push(qOpt(s,r.item,{foes:r.heroes.slice(0,3).map(t=>qFace(t.hero)).join('')})));
  take(s.situational.filter(r=>qFine(r.effect)&&!qGood(r)),Math.max(0,Math.min(3-good,5-out.flat().length)),r=>out[stage(r.item,r.time)].push(qOpt(s,r.item,{tag:' <em>about as good</em>'})));
- return out.map((l,k)=>{const heal=k?'':qHealing(s);return heal||l.length?`<section><h3>${QSTAGE[k]}</h3>${heal}${l.length?`<ul>${l.join('')}</ul>`:''}</section>`:''}).join('')}
+ // Healing has a heading of its own: under "Lane" the swaps after it looked like healing too.
+ return qHealing(s)+out.map((l,k)=>l.length?`<section><h3>${QSTAGE[k]}</h3><ul>${l.join('')}</ul></section>`:'').join('')}
 function quick(h,s,name,sure=''){return safely(()=>{
  if(!s.path)return'';
  const opt=qOptional(s);
