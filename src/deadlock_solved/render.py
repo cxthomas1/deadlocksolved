@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 TEMPLATE = Path(__file__).with_name("page.html")
 ALLEY = Path(__file__).with_name("alley.webp")  # the game's own art, behind the headings
 QUICK_LOOK = [Path(__file__).with_name(f"quick.{kind}") for kind in ("css", "js")]
+GAME_CODE = Path(__file__).with_name("gamecode.js")  # the button "Copy build"
 BRAWL_LOOK = [Path(__file__).with_name(f"brawl.{kind}") for kind in ("css", "js")]
 TUTORIALS = Path(__file__).with_name("tutorials.json")  # how each hero is played, by name
 WORTH_LOOK = [Path(__file__).with_name(f"worth.{kind}") for kind in ("css", "js")]
@@ -225,6 +226,7 @@ def render(
     page = TEMPLATE.read_text(encoding="utf-8")
     look = [f.read_text(encoding="utf-8") for f in QUICK_LOOK]
     page = page.replace("/*QUICK_CSS*/", look[0]).replace("/*QUICK_JS*/", look[1])
+    page = page.replace("/*GAME_CODE*/", GAME_CODE.read_text(encoding="utf-8"))
     look = [f.read_text(encoding="utf-8") if "brawl" in data else "" for f in BRAWL_LOOK]
     page = page.replace("/*BRAWL_CSS*/", look[0]).replace("/*BRAWL_JS*/", look[1])
     look = [f.read_text(encoding="utf-8") if "worth" in data else "" for f in WORTH_LOOK]

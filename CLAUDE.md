@@ -93,6 +93,7 @@ if they run in parallel, keep each file together (`-n 8 --dist loadfile`, needs 
 | `instead.py` | which buy of an order each optional item replaces -> `data/instead.json` |
 | `lane.py` | which healing items are bought in lane -> `data/lane.json` |
 | `quick.js`, `quick.css` | the top of a hero page (the whole build at a glance) and the JPG |
+| `gamecode.js` | the button "Copy build": the build as a code for the game's own "Paste Build" |
 | `tutorials.json` | the "Character tutorial" of every hero, written by hand |
 | `brawl_games.py` | Street Brawl matches: half-hour windows -> `data/brawl/matches/`, and reading them |
 | `brawl.py` | Street Brawl: what every item is worth -> `data/brawl/lists/*.json` |
@@ -379,6 +380,24 @@ title of its picture where it is not next to it.
   under 7% of the number was the hero's own. The API counts whole days, so the first and last are left out.
 - The API cannot leave out matches with free event items here. That is fine while the window ends
   before the event; look at it again if a window ever spans one.
+
+### Copy build (`gamecode.js`)
+
+The owner's wish, 1 January 2027: a button that copies the build for the game (Shop, Build Browser, Create
+new Build, Paste Build). It changes no build and only says what the top of the page shows.
+
+- **The code** is base64 of a zstd frame of a protobuf message, the one in which the API returns public
+  builds (`/v1/builds`). Read off a code made by deadlocked.gg. The frame is stored without compression, so
+  the page needs no zstd. Fields: 1 always 1, 2 hero, 4 time, 5 name, 6 description, 10 details. Details: 1
+  boxes (1 items, 2 name, 4 width, 5 height, 6 optional), 2 ability steps. An item: 1 id, 2 note, 5 imbue
+  target. A step: 1 ability, 2 purse (2 unlock, 1 ability points), 3 what it costs, below zero.
+- **Boxes:** Lane, Mid and Late on the left and what is optional on the right, in the sizes of builds
+  published in the game. Buys past the gold line have a box of their own. Healing is apart, without a note.
+- `qPicks` in `quick.js` chooses the optional items for the page and for the code, so they cannot differ.
+- If a patch changes the format, compare with a code that the game copies (Build Options, Copy to
+  Clipboard). `test_gamecode.py` reads a code back, but only the game can say whether it takes it.
+  The owner pasted Haze on 1 January 2027: it worked.
+- The button is hidden on phones.
 
 ### New patches and new heroes (`roster.py`)
 

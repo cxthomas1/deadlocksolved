@@ -107,22 +107,23 @@ const qGood=r=>['clearly helps','leans good'].includes(r.effect.verdict);
 const qFace=id=>{const h=H.find(h=>h.id==id),n=esc(D.names[id]);return h?`<span class="q-foe" role="img" aria-label="${n}" title="Bought more against ${n}">${face(h)}</span>`:n};
 // The optional items by part of the game: at most three answers to heroes, one for each
 // threat, and swaps: three that win more, or common ones until there are five items. `early`: what long games would add far later than players really buy it.
-function qOptional(s){
+function qPicks(s){
  const used=new Set([...qAll(s).map(p=>p.item),...qHealOpts(s).map(r=>r.item)]),threats=new Set(),out=[[],[],[]];
  const part=stages(s).flatMap((a,k)=>a.map(()=>k)),at=n=>part[Math.max(0,n)]??2;
  const stage=(i,time)=>{const r=qIn(s,i);return r?at(r.after!=null?r.after-1:r.buy):time==null?2:time<600?0:time<1200?1:2};
  const take=(list,most,add)=>{for(const r of list){const w=qWhy(r.item),vs=w.startsWith('vs')&&w;if(!most)break;if(used.has(r.item)||s.instead&&!qIn(s,r.item)||vs&&threats.has(vs))continue;used.add(r.item);if(vs)threats.add(vs);most--;add(r)}};
- for(const x of s.longer&&s.longer.early||[])if(!used.has(x.item)){used.add(x.item);const n=qAll(s).findIndex(p=>p.total>x.usual);out[at(n<0?99:n)].push(qOpt(s,x.item,{text:`by ${qK(x.usual)} souls or not at all`}))}
- take(s.situational.filter(r=>qFine(r.effect)&&qGood(r)),3,r=>out[stage(r.item,r.time)].push(qOpt(s,r.item,{tag:' <em class="q-up">wins more</em>'})));
+ for(const x of s.longer&&s.longer.early||[])if(!used.has(x.item)){used.add(x.item);const n=qAll(s).findIndex(p=>p.total>x.usual);out[at(n<0?99:n)].push({i:x.item,heroes:[],text:`by ${qK(x.usual)} souls or not at all`})}
+ take(s.situational.filter(r=>qFine(r.effect)&&qGood(r)),3,r=>out[stage(r.item,r.time)].push({i:r.item,heroes:[],tag:' <em class="q-up">wins more</em>'}));
  const good=out.flat().length;
- take(s.counters.filter(r=>!r.in_path&&qFine(r.effect)&&!/worse/.test(qRated(s,r.item))),3,r=>out[stage(r.item)].push(qOpt(s,r.item,{foes:r.heroes.slice(0,3).map(t=>qFace(t.hero)).join('')})));
- take(s.situational.filter(r=>qFine(r.effect)&&!qGood(r)),Math.max(0,Math.min(3-good,5-out.flat().length)),r=>out[stage(r.item,r.time)].push(qOpt(s,r.item,{tag:' <em>about as good</em>'})));
- // Healing has a heading of its own: under "Lane" the swaps after it looked like healing too.
- return qHealing(s)+out.map((l,k)=>l.length?`<section><h3>${QSTAGE[k]}</h3><ul>${l.join('')}</ul></section>`:'').join('')}
+ take(s.counters.filter(r=>!r.in_path&&qFine(r.effect)&&!/worse/.test(qRated(s,r.item))),3,r=>out[stage(r.item)].push({i:r.item,heroes:r.heroes.slice(0,3).map(t=>t.hero)}));
+ take(s.situational.filter(r=>qFine(r.effect)&&!qGood(r)),Math.max(0,Math.min(3-good,5-out.flat().length)),r=>out[stage(r.item,r.time)].push({i:r.item,heroes:[],tag:' <em>about as good</em>'}));
+ return out}
+// Healing has a heading of its own: under "Lane" the swaps after it looked like healing too.
+const qOptional=s=>qHealing(s)+qPicks(s).map((l,k)=>l.length?`<section><h3>${QSTAGE[k]}</h3><ul>${l.map(x=>qOpt(s,x.i,{...x,foes:x.heroes.map(qFace).join('')})).join('')}</ul></section>`:'').join('');
 function quick(h,s,name,sure=''){return safely(()=>{
  if(!s.path)return'';
  const opt=qOptional(s);
- return`<section class="quick" aria-label="The build at a glance"><div class="q-top"><h2>${esc(name)} build</h2>${sure}<span class="dim small q-dash">Dashed: not kept</span><nav class="q-jump" aria-label="In this build"><button type="button" data-to="q-ab">Abilities ↓</button>${opt?'<button type="button" data-to="q-opt">Optional ↓</button>':''}</nav><button id="qsave" type="button">Save JPG</button></div>
+ return`<section class="quick" aria-label="The build at a glance"><div class="q-top"><h2>${esc(name)} build</h2>${sure}<span class="dim small q-dash">Dashed: not kept</span><nav class="q-jump" aria-label="In this build"><button type="button" data-to="q-ab">Abilities ↓</button>${opt?'<button type="button" data-to="q-opt">Optional ↓</button>':''}</nav><button id="qcopy" type="button" title="Copies a code. Paste it in the game's Build Browser">Copy build</button><button id="qsave" type="button">Save JPG</button></div><p id="qcopied" role="status"></p>
  <div class="q-main"${opt?'':' style="grid-template-columns:minmax(0,1fr)"'}><div><div class="q-rows">${qRows(s).map(r=>`<div class="q-row"><p><b>${QSTAGE[r.k]}</b> ${qUntil(r)}</p><ol class="q-items">${r.buys.map((b,i)=>(i==qPast(r)?qLine(r):'')+qTile(s)(b)).join('')}</ol></div>`).join('')}</div>
  <div class="q-ab" id="q-ab"><p>Finish ${qMaxed(s).map(a=>`<b>${esc(abil(a).n)}</b>`).join(', then ')}. <span class="dim small"><b class="un">●</b> unlock <b class="on">1</b> <b class="on">2</b> <b class="on">5</b> upgrade, and its ability points</span></p>${abGrid(h,s)}</div></div>${opt?`<div class="q-opt" id="q-opt">${s.instead?'<p class="q-key">Optional, one at a time → what it replaces</p>':''}${opt}</div>`:''}</div></section>`})}
 
@@ -178,6 +179,7 @@ async function quickPicture(h,s,name){
  return c}
 function quickSave(h,s,name){
  document.querySelectorAll('.q-jump button').forEach(b=>b.onclick=()=>$(b.dataset.to).scrollIntoView());
+ gcButton(h,s,name);
  const b=$('qsave');if(!b)return;
  b.onclick=async()=>{
   let word='Saved';b.disabled=true;

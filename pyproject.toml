@@ -25,4 +25,4 @@ pythonpath = ["src"]
 line-length = 100
 
 [tool.setuptools.package-data]
-deadlock_solved = ["page.html", "tutorials.json", "alley.webp", "quick.css", "quick.js", "brawl.css", "brawl.js", "worth.css", "worth.js"]
+deadlock_solved = ["page.html", "tutorials.json", "alley.webp", "quick.css", "quick.js", "gamecode.js", "brawl.css", "brawl.js", "worth.css", "worth.js"]

@@ -8,6 +8,7 @@
 .q-why{margin:10px 0 12px;max-width:none;font-size:16px;line-height:1.35}
 .q-top{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-bottom:4px}.q-top h2{margin:0;font-size:25px}.q-top>.small{margin-left:auto}
 .q-top button{min-height:38px;background:var(--gold);color:#17140a;border-color:transparent;font-weight:700;padding:8px 18px}.q-top button:hover{background:var(--ink)}
+#qcopied{margin:0 0 6px;max-width:none;color:var(--dim)}#qcopied:empty{display:none}#qcopied b{color:var(--ink)}
 .q-jump{display:none;gap:8px}.q-top .q-jump button{background:var(--panel);color:var(--ink);border-color:var(--line)}
 .q-main{display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:14px 22px}
 .q-rows{display:flex;flex-wrap:wrap;gap:7px 18px}.q-row p{margin:0 0 4px;font-size:15px;line-height:1.2;color:var(--dim)}.q-row p b{color:var(--ink);font-size:17px;margin-right:4px}
@@ -37,6 +38,8 @@
 .q-ab .ap{margin:0;grid-template-columns:minmax(110px,196px) repeat(16,minmax(16px,1fr))}.q-ab .ap>span{height:25px}.q-ab .ap .h{height:16px}
 @media(max-width:1000px){.q-main{grid-template-columns:minmax(0,1fr)}.q-opt{border-top:1px solid var(--line);padding-top:10px}}
 @media(max-width:700px){.quick{padding:10px}
+/* The game is on a computer, and the first lines of a phone are for the build. */
+#qcopy{display:none}
 /* On a phone the build comes first: what is said here is also further down the page. */
 .head.slim{gap:10px;margin-bottom:8px}.head.slim .face{width:44px;height:44px;font-size:22px;align-self:start}.head.slim .days,.band.first .pick .small,.q-how,.band.first .style :is(.ci,.dim),.q-dash{display:none}.head.slim .mode a{padding-block:4px}
 .band.first{padding-top:10px}.band.first .pick{margin-bottom:8px}.band.first .pick a{padding:5px 8px;min-height:44px;justify-content:center;align-content:center}.band.first .styles{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.band.first .style{padding:5px 9px}.band.first .style h3{font-size:16px;line-height:1.15}.styles+.quick{margin-top:8px}
